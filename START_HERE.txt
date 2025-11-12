@@ -1,0 +1,107 @@
+╔═══════════════════════════════════════════════════════════════╗
+║                                                               ║
+║         DISEASE SYMPTOM CHECKER - Quick Start                ║
+║              100% FREE - No API Keys Needed!                 ║
+║                                                               ║
+╚═══════════════════════════════════════════════════════════════╝
+
+👉 STEP 1: Install Python Dependencies
+──────────────────────────────────────────────────────────────
+Open terminal/command prompt in this folder and run:
+
+    pip install -r requirements.txt
+
+⏱️  Takes 3-5 minutes
+
+
+👉 STEP 2: Install Ollama (Recommended FREE LLM)
+──────────────────────────────────────────────────────────────
+Windows:
+  1. Download: https://ollama.ai/download/windows
+  2. Install and it starts automatically
+  3. Run in Command Prompt:
+     ollama run llama3.2
+
+Mac:
+  1. Download: https://ollama.ai/download/mac
+  2. Install
+  3. Run in Terminal:
+     ollama run llama3.2
+
+Linux:
+  curl -fsSL https://ollama.ai/install.sh | sh
+  ollama run llama3.2
+
+⏱️  First time downloads ~2GB (one time only)
+
+
+👉 STEP 3: Launch Web Interface
+──────────────────────────────────────────────────────────────
+Windows:
+  - Double-click: start_web_app.bat
+  - Or run: streamlit run app.py
+
+Mac/Linux:
+  - Run: bash start_web_app.sh
+  - Or run: streamlit run app.py
+
+🌐 Browser opens at: http://localhost:8501
+
+
+👉 STEP 4: Use the App!
+──────────────────────────────────────────────────────────────
+1. Select symptoms from dropdown (or type manually)
+2. Click "🔬 Analyze Symptoms"
+3. See results: diseases, AI analysis, precautions
+4. Try demo cases for quick testing!
+
+
+═══════════════════════════════════════════════════════════════
+
+📖 DETAILED GUIDES:
+
+  QUICKSTART.md         - Complete step-by-step guide
+  STREAMLIT_GUIDE.md    - Web interface guide
+  FREE_SETUP_GUIDE.md   - Free LLM setup details
+  README.md             - Full documentation
+
+
+🆘 TROUBLESHOOTING:
+
+  Problem: "Provider not available"
+  Solution: Make sure Ollama is running
+           Run: ollama run llama3.2
+
+  Problem: "Port already in use"
+  Solution: streamlit run app.py --server.port 8502
+
+  Problem: Errors during pip install
+  Solution: Try: pip install --upgrade pip
+           Then: pip install -r requirements.txt
+
+
+💡 TIPS:
+
+  ✓ Keep Ollama running in background
+  ✓ Use web interface for easiest experience
+  ✓ Try demo cases first to see how it works
+  ✓ All data stays private on your computer
+  ✓ No API costs - completely free!
+
+
+═══════════════════════════════════════════════════════════════
+
+🎯 QUICK COMMAND REFERENCE:
+
+  Web Interface:        streamlit run app.py
+  Command Line Demo:    python main.py --demo
+  Interactive Mode:     python main.py --interactive
+  Single Query:         python main.py --symptoms "fever,cough"
+  Start Ollama:         ollama run llama3.2
+
+
+═══════════════════════════════════════════════════════════════
+
+Need help? Check QUICKSTART.md for detailed instructions!
+
+Happy diagnosing! 🏥✨

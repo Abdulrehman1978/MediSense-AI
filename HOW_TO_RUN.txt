@@ -1,0 +1,189 @@
+╔═══════════════════════════════════════════════════════════════╗
+║                                                               ║
+║           HOW TO RUN - DISEASE SYMPTOM CHECKER               ║
+║                  (Super Simple Version)                       ║
+║                                                               ║
+╚═══════════════════════════════════════════════════════════════╝
+
+
+📍 YOU ARE HERE: C:\Gen-AI_project
+
+
+══════════════════════════════════════════════════════════════
+STEP 1: Open PowerShell in this folder
+══════════════════════════════════════════════════════════════
+
+Right-click in folder → "Open in Terminal" or "Open PowerShell here"
+
+Or manually:
+  1. Press Win + X
+  2. Click "Windows PowerShell"
+  3. Type: cd C:\Gen-AI_project
+  4. Press Enter
+
+
+══════════════════════════════════════════════════════════════
+STEP 2: Install Dependencies (FIRST TIME ONLY)
+══════════════════════════════════════════════════════════════
+
+Copy and paste this command:
+
+  pip install -r requirements.txt
+
+Press Enter and WAIT 5-10 minutes.
+
+✓ When you see "Successfully installed...", you're done!
+
+
+══════════════════════════════════════════════════════════════
+STEP 3: Run the App
+══════════════════════════════════════════════════════════════
+
+METHOD A - Easy (Recommended):
+
+  Just double-click:  start_web_app.bat
+
+
+METHOD B - PowerShell:
+
+  Type this command:
+
+  .\start_web_app.bat
+
+  Press Enter
+
+
+══════════════════════════════════════════════════════════════
+STEP 4: Use the App
+══════════════════════════════════════════════════════════════
+
+Your browser will open automatically at:
+
+  http://localhost:8501
+
+If it doesn't open, manually type that in your browser.
+
+
+FIRST TIME: Wait 5-10 minutes while models download (360MB)
+
+You'll see progress in the PowerShell window:
+  "Downloading model..."
+  "Loading Hugging Face model..."
+  "Creating knowledge base..."
+
+After that, the app is ready!
+
+
+══════════════════════════════════════════════════════════════
+STEP 5: Check Symptoms
+══════════════════════════════════════════════════════════════
+
+In the web browser:
+
+  1. You'll see "🔍 Symptom Checker" tab
+
+  2. Select "Select from list"
+
+  3. Choose symptoms from dropdown:
+     - fever
+     - cough
+     - headache
+     (or whatever symptoms you have)
+
+  4. Click "🔬 Analyze Symptoms" button
+
+  5. Wait 5-10 seconds
+
+  6. SEE RESULTS! 🎉
+
+
+OR try a demo case:
+
+  1. Click "📊 Demo Cases" tab
+  2. Click "Analyze" under any demo
+  3. See instant results!
+
+
+══════════════════════════════════════════════════════════════
+TO STOP THE APP
+══════════════════════════════════════════════════════════════
+
+  1. Go to PowerShell window
+  2. Press Ctrl + C
+  3. Type Y and press Enter
+  4. Done!
+
+
+══════════════════════════════════════════════════════════════
+TO RUN AGAIN (AFTER FIRST TIME)
+══════════════════════════════════════════════════════════════
+
+Just run step 3 again:
+
+  .\start_web_app.bat
+
+That's it! Opens in 5-10 seconds (no more downloads!)
+
+
+══════════════════════════════════════════════════════════════
+COMMON ISSUES
+══════════════════════════════════════════════════════════════
+
+❌ "pip is not recognized"
+   FIX: python -m pip install -r requirements.txt
+
+❌ "Module not found"
+   FIX: pip install -r requirements.txt
+
+❌ Browser doesn't open
+   FIX: Manually open http://localhost:8501
+
+❌ TensorFlow errors
+   FIX: Already fixed! Just use start_web_app.bat
+
+❌ Slow download
+   FIX: Be patient! 360MB takes time on slow internet
+
+
+══════════════════════════════════════════════════════════════
+NEED MORE HELP?
+══════════════════════════════════════════════════════════════
+
+Read these detailed guides:
+
+  COMPLETE_SETUP_STEPS.md  ← Most detailed guide
+  QUICKSTART.md            ← Quick start
+  STREAMLIT_GUIDE.md       ← Web interface help
+  LIGHTWEIGHT_SETUP.md     ← Model information
+
+
+══════════════════════════════════════════════════════════════
+SUMMARY - THE EASY WAY
+══════════════════════════════════════════════════════════════
+
+FIRST TIME:
+  1. pip install -r requirements.txt    (wait 10 min)
+  2. .\start_web_app.bat                (wait 10 min)
+  3. Browser opens automatically
+  4. Select symptoms → Analyze!
+
+EVERY OTHER TIME:
+  1. .\start_web_app.bat                (wait 10 sec)
+  2. Browser opens automatically
+  3. Select symptoms → Analyze!
+
+
+══════════════════════════════════════════════════════════════
+THAT'S IT!
+══════════════════════════════════════════════════════════════
+
+✓ 100% FREE
+✓ No API keys needed
+✓ Private (runs on your computer)
+✓ Unlimited use
+✓ Easy web interface
+
+Enjoy! 🏥✨
+
+
+For step-by-step with screenshots, see: COMPLETE_SETUP_STEPS.md
