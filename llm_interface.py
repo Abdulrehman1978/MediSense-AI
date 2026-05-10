@@ -1,486 +1,399 @@
 """
-LLM Interface for Disease Diagnosis
-Supports multiple LLM providers: OpenAI, Anthropic, Ollama (FREE), and Hugging Face (FREE)
+LLM provider interfaces for medical symptom analysis.
+
+Provides a unified abstract interface (`LLMInterface`) and concrete
+implementations for Ollama, HuggingFace Transformers, OpenAI, and Anthropic.
+A factory function (`create_llm_interface`) handles provider selection.
 """
 
+import logging
 import os
-from typing import List, Dict, Optional
 from abc import ABC, abstractmethod
-import warnings
-warnings.filterwarnings('ignore')
+from typing import Any, Dict, List, Optional
 
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# System prompt shared across all providers
+# ---------------------------------------------------------------------------
+SYSTEM_PROMPT = (
+    "Analyse the patient symptoms and provide accurate, evidence-based "
+    "medical information using the retrieved reference data. "
+    "Structure your response clearly and include appropriate caveats."
+)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Abstract base
+# ═══════════════════════════════════════════════════════════════════════════
 
 class LLMInterface(ABC):
-    """Abstract base class for LLM interfaces"""
+    """Abstract base class that every LLM provider must implement."""
 
     @abstractmethod
     def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Generate a response from the LLM"""
-        pass
+        """Generate a text response for the given prompt."""
 
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}()"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# OpenAI
+# ═══════════════════════════════════════════════════════════════════════════
 
 class OpenAIInterface(LLMInterface):
-    """Interface for OpenAI GPT models"""
+    """OpenAI GPT provider (requires ``OPENAI_API_KEY``)."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "gpt-3.5-turbo"):
-        """
-        Initialize OpenAI interface
-
-        Args:
-            api_key: OpenAI API key (or set OPENAI_API_KEY env variable)
-            model: Model name (gpt-3.5-turbo, gpt-4, etc.)
-        """
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = "gpt-3.5-turbo",
+    ) -> None:
         try:
-            from openai import OpenAI
+            from openai import OpenAI  # noqa: WPS433
         except ImportError:
-            raise ImportError(
-                "OpenAI package not installed. Install with: pip install openai"
-            )
+            raise ImportError("Install the OpenAI SDK:  pip install openai")
 
-        self.api_key = api_key or os.environ.get('OPENAI_API_KEY')
-        if not self.api_key:
-            raise ValueError(
-                "OpenAI API key not provided. Set OPENAI_API_KEY environment variable "
-                "or pass api_key parameter"
-            )
+        self._api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
+        if not self._api_key:
+            raise ValueError("Set OPENAI_API_KEY or pass api_key=")
 
-        self.client = OpenAI(api_key=self.api_key)
+        self._client = OpenAI(api_key=self._api_key)
         self.model = model
-        print(f"✓ Initialized OpenAI interface with model: {model}")
+        logger.info("OpenAI interface ready  (model=%s)", model)
 
     def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Generate response using OpenAI API"""
         try:
-            response = self.client.chat.completions.create(
+            resp = self._client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {"role": "system", "content": "You are a medical AI assistant helping with disease diagnosis based on symptoms. Provide accurate, helpful information with appropriate disclaimers."},
-                    {"role": "user", "content": prompt}
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
                 ],
                 max_tokens=max_tokens,
-                temperature=0.7
+                temperature=0.7,
             )
-            return response.choices[0].message.content
-        except Exception as e:
-            return f"Error generating response: {str(e)}"
+            return resp.choices[0].message.content
+        except Exception as exc:
+            logger.exception("OpenAI generation failed")
+            return f"Error: {exc}"
 
+    def __repr__(self) -> str:
+        return f"OpenAIInterface(model={self.model!r})"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Anthropic
+# ═══════════════════════════════════════════════════════════════════════════
 
 class AnthropicInterface(LLMInterface):
-    """Interface for Anthropic Claude models"""
+    """Anthropic Claude provider (requires ``ANTHROPIC_API_KEY``)."""
 
-    def __init__(self, api_key: Optional[str] = None, model: str = "claude-3-5-sonnet-20241022"):
-        """
-        Initialize Anthropic interface
-
-        Args:
-            api_key: Anthropic API key (or set ANTHROPIC_API_KEY env variable)
-            model: Model name
-        """
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = "claude-3-5-sonnet-20241022",
+    ) -> None:
         try:
-            import anthropic
+            import anthropic  # noqa: WPS433
         except ImportError:
-            raise ImportError(
-                "Anthropic package not installed. Install with: pip install anthropic"
-            )
+            raise ImportError("Install Anthropic SDK:  pip install anthropic")
 
-        self.api_key = api_key or os.environ.get('ANTHROPIC_API_KEY')
-        if not self.api_key:
-            raise ValueError(
-                "Anthropic API key not provided. Set ANTHROPIC_API_KEY environment variable "
-                "or pass api_key parameter"
-            )
+        self._api_key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        if not self._api_key:
+            raise ValueError("Set ANTHROPIC_API_KEY or pass api_key=")
 
-        self.client = anthropic.Anthropic(api_key=self.api_key)
+        self._client = anthropic.Anthropic(api_key=self._api_key)
         self.model = model
-        print(f"✓ Initialized Anthropic interface with model: {model}")
+        logger.info("Anthropic interface ready  (model=%s)", model)
 
     def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Generate response using Anthropic API"""
         try:
-            message = self.client.messages.create(
+            msg = self._client.messages.create(
                 model=self.model,
                 max_tokens=max_tokens,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                system="You are a medical AI assistant helping with disease diagnosis based on symptoms. Provide accurate, helpful information with appropriate disclaimers."
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": prompt}],
             )
-            return message.content[0].text
-        except Exception as e:
-            return f"Error generating response: {str(e)}"
+            return msg.content[0].text
+        except Exception as exc:
+            logger.exception("Anthropic generation failed")
+            return f"Error: {exc}"
 
+    def __repr__(self) -> str:
+        return f"AnthropicInterface(model={self.model!r})"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Ollama  (local, no API key)
+# ═══════════════════════════════════════════════════════════════════════════
 
 class OllamaInterface(LLMInterface):
-    """Interface for Ollama local models (FREE - no API key needed)"""
+    """Ollama local-model provider.  Requires a running ``ollama serve``."""
 
-    def __init__(self, model: str = "llama3.2", base_url: str = "http://localhost:11434"):
-        """
-        Initialize Ollama interface
-
-        Args:
-            model: Model name (llama3.2, mistral, phi, etc.)
-            base_url: Ollama server URL (default: http://localhost:11434)
-
-        Note: Requires Ollama to be installed and running locally
-        Install from: https://ollama.ai
-        """
+    def __init__(
+        self,
+        model: str = "llama3.2",
+        base_url: str = "http://localhost:11434",
+    ) -> None:
         try:
-            import requests
-            self.requests = requests
+            import requests  # noqa: WPS433
+            self._requests = requests
         except ImportError:
-            raise ImportError(
-                "Requests package not installed. Install with: pip install requests"
-            )
+            raise ImportError("Install requests:  pip install requests")
 
         self.model = model
-        self.base_url = base_url.rstrip('/')
-        self.api_url = f"{self.base_url}/api/generate"
+        self._base_url = base_url.rstrip("/")
+        self._api_url = f"{self._base_url}/api/generate"
 
-        # Check if Ollama is running
+        # Verify server is reachable
         try:
-            response = self.requests.get(f"{self.base_url}/api/tags", timeout=5)
-            if response.status_code == 200:
-                print(f"✓ Connected to Ollama server")
-                print(f"✓ Using model: {model} (FREE - No API key needed!)")
+            resp = self._requests.get(f"{self._base_url}/api/tags", timeout=5)
+            if resp.status_code == 200:
+                logger.info("Ollama connected  (model=%s)", model)
             else:
-                print(f"⚠️  Ollama server returned status {response.status_code}")
-        except Exception as e:
-            print(f"⚠️  Warning: Cannot connect to Ollama at {base_url}")
-            print(f"   Make sure Ollama is installed and running.")
-            print(f"   Download from: https://ollama.ai")
-            print(f"   Then run: ollama run {model}")
-
-    def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Generate response using Ollama"""
-        try:
-            system_prompt = "You are a medical AI assistant helping with disease diagnosis based on symptoms. Provide accurate, helpful information with appropriate disclaimers."
-
-            full_prompt = f"{system_prompt}\n\n{prompt}"
-
-            payload = {
-                "model": self.model,
-                "prompt": full_prompt,
-                "stream": False,
-                "options": {
-                    "num_predict": max_tokens,
-                    "temperature": 0.7
-                }
-            }
-
-            response = self.requests.post(
-                self.api_url,
-                json=payload,
-                timeout=120
+                logger.warning("Ollama returned HTTP %d", resp.status_code)
+        except Exception:
+            logger.warning(
+                "Cannot reach Ollama at %s -- make sure 'ollama serve' is running",
+                base_url,
             )
 
-            if response.status_code == 200:
-                return response.json()['response']
-            else:
-                return f"Error: Ollama returned status {response.status_code}"
+    def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
+        try:
+            payload = {
+                "model": self.model,
+                "prompt": f"{SYSTEM_PROMPT}\n\n{prompt}",
+                "stream": False,
+                "options": {"num_predict": max_tokens, "temperature": 0.7},
+            }
+            resp = self._requests.post(self._api_url, json=payload, timeout=120)
+            if resp.status_code == 200:
+                return resp.json()["response"]
+            return f"Error: Ollama returned HTTP {resp.status_code}"
+        except Exception as exc:
+            logger.exception("Ollama generation failed")
+            return f"Error: {exc}"
 
-        except Exception as e:
-            return f"Error generating response with Ollama: {str(e)}\n\nMake sure Ollama is running: ollama serve"
+    def __repr__(self) -> str:
+        return f"OllamaInterface(model={self.model!r})"
 
+
+# ═══════════════════════════════════════════════════════════════════════════
+# HuggingFace Transformers  (local, no API key)
+# ═══════════════════════════════════════════════════════════════════════════
 
 class HuggingFaceInterface(LLMInterface):
-    """Interface for Hugging Face models (FREE - runs locally)"""
+    """Local HuggingFace Transformers provider.
 
-    def __init__(self, model: str = "google/flan-t5-small"):
-        """
-        Initialize Hugging Face interface
+    Supports both Seq2Seq (e.g. FLAN-T5) and CausalLM architectures.
+    The model is downloaded on first use (~300 MB -- 3 GB depending on size).
+    """
 
-        Args:
-            model: Model name from Hugging Face Hub
-                   Recommended free models:
-                   - google/flan-t5-small (80M params, LIGHTWEIGHT - 300MB)
-                   - google/flan-t5-base (250M params, fast - 1GB)
-                   - google/flan-t5-large (780M params, better quality - 3GB)
-                   - facebook/opt-1.3b (1.3B params, good balance)
-
-        Note: First run will download the model (~300MB-3GB depending on size)
-        """
+    def __init__(self, model: str = "google/flan-t5-small") -> None:
         try:
-            from transformers import AutoTokenizer, AutoModelForSeq2SeqLM, AutoModelForCausalLM, pipeline
-            import torch
+            from transformers import (  # noqa: WPS433
+                AutoModelForCausalLM,
+                AutoModelForSeq2SeqLM,
+                AutoTokenizer,
+            )
+            import torch  # noqa: WPS433
         except ImportError:
             raise ImportError(
-                "Transformers package not installed. Install with: pip install transformers torch"
+                "Install transformers + torch:  pip install transformers torch"
             )
 
         self.model_name = model
-        print(f"Loading Hugging Face model: {model}")
-        print("(First run will download the model - please wait...)")
+        logger.info("Loading HuggingFace model: %s", model)
 
         try:
-            # Try Seq2Seq models first (like FLAN-T5)
-            self.tokenizer = AutoTokenizer.from_pretrained(model)
-            self.model = AutoModelForSeq2SeqLM.from_pretrained(model)
-            self.model_type = "seq2seq"
-            print(f"✓ Loaded Seq2Seq model: {model} (FREE - No API key needed!)")
-        except:
-            try:
-                # Fall back to Causal LM models
-                self.tokenizer = AutoTokenizer.from_pretrained(model)
-                self.model = AutoModelForCausalLM.from_pretrained(model)
-                self.model_type = "causal"
-                print(f"✓ Loaded Causal LM model: {model} (FREE - No API key needed!)")
-            except Exception as e:
-                raise RuntimeError(f"Could not load model {model}: {e}")
+            self._tokenizer = AutoTokenizer.from_pretrained(model)
+            self._model = AutoModelForSeq2SeqLM.from_pretrained(model)
+            self._model_type = "seq2seq"
+        except (OSError, ValueError):
+            self._tokenizer = AutoTokenizer.from_pretrained(model)
+            self._model = AutoModelForCausalLM.from_pretrained(model)
+            self._model_type = "causal"
 
-        # Set device
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.model.to(self.device)
-        print(f"✓ Running on: {self.device.upper()}")
+        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._model.to(self._device)
+        logger.info(
+            "HuggingFace model ready  (type=%s, device=%s)",
+            self._model_type,
+            self._device,
+        )
 
     def generate_response(self, prompt: str, max_tokens: int = 1000) -> str:
-        """Generate response using Hugging Face model"""
         try:
-            system_prompt = "You are a medical AI assistant. Provide accurate diagnosis information.\n\n"
-            full_prompt = system_prompt + prompt
-
-            # Tokenize
-            inputs = self.tokenizer(
+            full_prompt = f"{SYSTEM_PROMPT}\n\n{prompt}"
+            inputs = self._tokenizer(
                 full_prompt,
                 return_tensors="pt",
                 truncation=True,
-                max_length=512
-            ).to(self.device)
+                max_length=512,
+            ).to(self._device)
 
-            # Generate
-            outputs = self.model.generate(
+            outputs = self._model.generate(
                 **inputs,
                 max_new_tokens=max_tokens,
                 temperature=0.7,
                 do_sample=True,
                 top_p=0.9,
-                num_beams=2
             )
+            text = self._tokenizer.decode(outputs[0], skip_special_tokens=True)
 
-            # Decode
-            response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+            # For causal models strip the echoed prompt
+            if self._model_type == "causal" and text.startswith(full_prompt):
+                text = text[len(full_prompt):].strip()
+            return text
+        except Exception as exc:
+            logger.exception("HuggingFace generation failed")
+            return f"Error: {exc}"
 
-            # For causal models, remove the prompt from response
-            if self.model_type == "causal" and response.startswith(full_prompt):
-                response = response[len(full_prompt):].strip()
+    def __repr__(self) -> str:
+        return f"HuggingFaceInterface(model={self.model_name!r})"
 
-            return response
 
-        except Exception as e:
-            return f"Error generating response: {str(e)}"
-
+# ═══════════════════════════════════════════════════════════════════════════
+# Analyser  (RAG + LLM orchestrator)
+# ═══════════════════════════════════════════════════════════════════════════
 
 class DiseaseLLMAnalyzer:
-    """Analyzes symptoms and generates disease suggestions using LLM with RAG"""
+    """Orchestrates the RAG retrieval and LLM analysis pipeline.
 
-    def __init__(self, rag_system, llm_interface: LLMInterface):
-        """
-        Initialize the analyzer
+    Attributes:
+        rag: The ``DiseaseRAGSystem`` instance used for retrieval.
+        llm: The ``LLMInterface`` provider used for generation.
+    """
 
-        Args:
-            rag_system: Instance of DiseaseRAGSystem
-            llm_interface: Instance of an LLM interface
-        """
+    def __init__(self, rag_system: Any, llm_interface: LLMInterface) -> None:
         self.rag = rag_system
         self.llm = llm_interface
-        print("✓ Disease LLM Analyzer initialized\n")
+        logger.info("Analyser initialised  (llm=%r)", llm_interface)
 
-    def analyze_symptoms(self, symptoms: List[str], top_k: int = 5) -> Dict:
-        """
-        Analyze symptoms and generate comprehensive diagnosis
+    def analyze_symptoms(self, symptoms: List[str], top_k: int = 5) -> Dict[str, Any]:
+        """Run the full retrieval + generation pipeline.
 
         Args:
-            symptoms: List of symptom strings
-            top_k: Number of top diseases to retrieve
+            symptoms: Patient-reported symptom strings.
+            top_k: Number of candidate diseases to retrieve.
 
         Returns:
-            Dictionary containing diagnosis, references, and recommendations
+            Dict with keys: symptoms, is_emergency, emergency_symptoms,
+            retrieved_diseases, llm_analysis, references.
         """
-        print(f"Analyzing symptoms: {', '.join(symptoms)}\n")
+        logger.info("Analysing symptoms: %s", ", ".join(symptoms))
 
-        # Check for emergency symptoms
         is_emergency, emergency_symptoms = self.rag.check_emergency_symptoms(symptoms)
-
-        # Retrieve relevant diseases
         retrieved_docs = self.rag.retrieve_relevant_diseases(symptoms, top_k=top_k)
-
-        # Format context for LLM
         context = self.rag.format_retrieval_context(retrieved_docs)
+        prompt = self._build_prompt(symptoms, context, is_emergency, emergency_symptoms)
 
-        # Create prompt for LLM
-        prompt = self._create_diagnosis_prompt(symptoms, context, is_emergency, emergency_symptoms)
-
-        # Generate LLM response
-        print("Generating LLM analysis...")
+        logger.info("Generating LLM response")
         llm_response = self.llm.generate_response(prompt, max_tokens=1500)
 
-        # Compile results
-        result = {
-            'symptoms': symptoms,
-            'is_emergency': is_emergency,
-            'emergency_symptoms': emergency_symptoms,
-            'retrieved_diseases': [
+        return {
+            "symptoms": symptoms,
+            "is_emergency": is_emergency,
+            "emergency_symptoms": emergency_symptoms,
+            "retrieved_diseases": [
                 {
-                    'disease': doc['disease'],
-                    'confidence': doc['confidence_percentage'],
-                    'symptom_match': doc['symptom_overlap_count'],
-                    'urgency': doc['urgency']
+                    "disease": d["disease"],
+                    "confidence": d["confidence_percentage"],
+                    "symptom_match": d["symptom_overlap_count"],
+                    "urgency": d["urgency"],
                 }
-                for doc in retrieved_docs
+                for d in retrieved_docs
             ],
-            'llm_analysis': llm_response,
-            'references': self._format_references(retrieved_docs)
+            "llm_analysis": llm_response,
+            "references": self._build_references(retrieved_docs),
         }
 
-        return result
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
 
-    def _create_diagnosis_prompt(self, symptoms: List[str], context: str,
-                                  is_emergency: bool, emergency_symptoms: List[str]) -> str:
-        """Create a detailed prompt for the LLM"""
-
-        emergency_warning = ""
+    @staticmethod
+    def _build_prompt(
+        symptoms: List[str],
+        context: str,
+        is_emergency: bool,
+        emergency_symptoms: List[str],
+    ) -> str:
+        emergency_block = ""
         if is_emergency:
-            emergency_warning = f"""
-⚠️  CRITICAL: The patient has reported EMERGENCY symptoms: {', '.join(emergency_symptoms)}
-This requires IMMEDIATE medical attention. Begin your response with an urgent warning.
-"""
+            emergency_block = (
+                f"\nCRITICAL: Emergency symptoms reported: "
+                f"{', '.join(emergency_symptoms)}. "
+                f"Begin with an urgent warning.\n"
+            )
 
-        prompt = f"""You are a medical AI assistant analyzing patient symptoms. Based on the retrieved medical information below, provide a comprehensive analysis.
-
-PATIENT SYMPTOMS:
-{', '.join(symptoms)}
-{emergency_warning}
-
-RETRIEVED MEDICAL INFORMATION:
-{context}
-
-Please provide a detailed analysis in the following format:
-
-1. URGENCY ASSESSMENT
-   - Rate the urgency level
-   - Whether immediate medical attention is needed
-
-2. MOST LIKELY CONDITIONS (Top 3)
-   - List the most probable diseases with confidence levels
-   - Explain WHY each condition matches the symptoms
-   - Reference the medical information retrieved
-
-3. SYMPTOM ANALYSIS
-   - Which symptoms are most concerning
-   - Any symptom patterns or combinations to note
-
-4. RECOMMENDATIONS
-   - Immediate actions to take
-   - When to seek medical help
-   - Precautions and self-care measures
-
-5. IMPORTANT DISCLAIMERS
-   - This is NOT a substitute for professional medical advice
-   - Encourage consulting with healthcare providers
-
-Be clear, concise, and reference specific information from the retrieved medical texts.
-Use a compassionate but professional tone."""
-
-        return prompt
-
-    def _format_references(self, retrieved_docs: List[Dict]) -> List[Dict]:
-        """Format retrieved documents as references"""
-        references = []
-        for i, doc in enumerate(retrieved_docs, 1):
-            ref = {
-                'ref_number': i,
-                'disease': doc['disease'].title(),
-                'description': doc['description'],
-                'confidence': doc['confidence_percentage'],
-                'matching_symptoms': doc['symptom_overlap'],
-                'all_symptoms': doc['symptoms'][:10],  # Top 10 symptoms
-                'precautions': doc['precautions']
-            }
-            references.append(ref)
-        return references
-
-    def display_analysis(self, result: Dict):
-        """Display the analysis results in a formatted way"""
-        print("\n" + "="*80)
-        print("DISEASE SYMPTOM ANALYSIS REPORT")
-        print("="*80)
-
-        # Emergency warning
-        if result['is_emergency']:
-            print("\n🚨 EMERGENCY ALERT 🚨")
-            print(f"Emergency symptoms detected: {', '.join(result['emergency_symptoms'])}")
-            print("⚠️  SEEK IMMEDIATE MEDICAL ATTENTION!")
-            print("="*80)
-
-        # Patient symptoms
-        print(f"\nReported Symptoms:")
-        for symptom in result['symptoms']:
-            print(f"  • {symptom}")
-
-        # Retrieved diseases
-        print(f"\n\nTop Matching Diseases (from knowledge base):")
-        for i, disease in enumerate(result['retrieved_diseases'], 1):
-            print(f"\n  {i}. {disease['disease'].title()}")
-            print(f"     Confidence: {disease['confidence']}%")
-            print(f"     Symptom Match: {disease['symptom_match']} symptoms")
-            print(f"     {disease['urgency']}")
-
-        # LLM Analysis
-        print("\n" + "="*80)
-        print("AI MEDICAL ANALYSIS")
-        print("="*80)
-        print(result['llm_analysis'])
-
-        # References
-        print("\n" + "="*80)
-        print("MEDICAL REFERENCES")
-        print("="*80)
-        for ref in result['references']:
-            print(f"\n[{ref['ref_number']}] {ref['disease']}")
-            print(f"    Confidence: {ref['confidence']}%")
-            print(f"    Description: {ref['description'][:150]}...")
-            print(f"    Matching Symptoms: {', '.join(ref['matching_symptoms'][:5])}")
-
-        print("\n" + "="*80)
-        print("DISCLAIMER: This analysis is for informational purposes only.")
-        print("Always consult with qualified healthcare professionals for medical advice.")
-        print("="*80 + "\n")
-
-
-def create_llm_interface(provider: str = "ollama", **kwargs) -> LLMInterface:
-    """
-    Factory function to create an LLM interface
-
-    Args:
-        provider: 'ollama' (FREE), 'huggingface' (FREE), 'openai', or 'anthropic'
-        **kwargs: Additional arguments for the interface
-
-    Returns:
-        LLM interface instance
-
-    FREE OPTIONS (No API key needed):
-        - 'ollama': Fast local models (requires Ollama installed)
-        - 'huggingface': Runs models directly from Hugging Face
-
-    PAID OPTIONS (Require API keys):
-        - 'openai': OpenAI GPT models
-        - 'anthropic': Anthropic Claude models
-    """
-    provider = provider.lower()
-
-    if provider == "ollama":
-        return OllamaInterface(**kwargs)
-    elif provider == "huggingface" or provider == "hf":
-        return HuggingFaceInterface(**kwargs)
-    elif provider == "openai":
-        return OpenAIInterface(**kwargs)
-    elif provider == "anthropic":
-        return AnthropicInterface(**kwargs)
-    else:
-        raise ValueError(
-            f"Unsupported provider: {provider}. "
-            f"Use 'ollama', 'huggingface', 'openai', or 'anthropic'"
+        return (
+            f"Based on the retrieved medical data below, provide a structured analysis.\n\n"
+            f"PATIENT SYMPTOMS:\n{', '.join(symptoms)}\n"
+            f"{emergency_block}\n"
+            f"RETRIEVED MEDICAL DATA:\n{context}\n\n"
+            f"Respond with the following sections:\n\n"
+            f"1. URGENCY ASSESSMENT\n"
+            f"   - Urgency level and whether immediate attention is needed\n\n"
+            f"2. MOST LIKELY CONDITIONS (Top 3)\n"
+            f"   - Disease name, confidence, and reasoning\n\n"
+            f"3. SYMPTOM ANALYSIS\n"
+            f"   - Most concerning symptoms and notable patterns\n\n"
+            f"4. RECOMMENDATIONS\n"
+            f"   - Immediate actions, when to seek help, precautions\n\n"
+            f"5. DISCLAIMER\n"
+            f"   - This is not a substitute for professional medical advice\n\n"
+            f"Be concise and reference the retrieved data."
         )
 
+    @staticmethod
+    def _build_references(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "ref_number": i,
+                "disease": d["disease"].title(),
+                "description": d["description"],
+                "confidence": d["confidence_percentage"],
+                "matching_symptoms": d["symptom_overlap"],
+                "all_symptoms": d["symptoms"][:10],
+                "precautions": d["precautions"],
+            }
+            for i, d in enumerate(docs, 1)
+        ]
 
-if __name__ == "__main__":
-    print("LLM Interface module - import this in your main application")
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Factory
+# ═══════════════════════════════════════════════════════════════════════════
+
+_PROVIDERS = {
+    "ollama": OllamaInterface,
+    "huggingface": HuggingFaceInterface,
+    "hf": HuggingFaceInterface,
+    "openai": OpenAIInterface,
+    "anthropic": AnthropicInterface,
+}
+
+
+def create_llm_interface(provider: str = "ollama", **kwargs: Any) -> LLMInterface:
+    """Factory: instantiate an LLM provider by name.
+
+    Args:
+        provider: One of 'ollama', 'huggingface'/'hf', 'openai', 'anthropic'.
+        **kwargs: Forwarded to the provider constructor.
+
+    Returns:
+        A concrete ``LLMInterface`` instance.
+
+    Raises:
+        ValueError: If the provider name is not recognised.
+    """
+    cls = _PROVIDERS.get(provider.lower())
+    if cls is None:
+        raise ValueError(
+            f"Unknown provider '{provider}'. "
+            f"Choose from: {', '.join(sorted(_PROVIDERS))}"
+        )
+    return cls(**kwargs)

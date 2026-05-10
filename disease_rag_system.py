@@ -1,261 +1,237 @@
 """
-Disease Symptom Checker - RAG + LLM System
-Uses Retrieval-Augmented Generation with embeddings and LLM for intelligent disease diagnosis
+Disease RAG (Retrieval-Augmented Generation) System.
+
+Encodes a structured medical knowledge base into a FAISS vector index
+and retrieves the most semantically relevant diseases for a given set
+of patient-reported symptoms.
 """
 
 import json
-import numpy as np
-from pathlib import Path
-from typing import List, Dict, Tuple
+import logging
 import pickle
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sentence_transformers import SentenceTransformer
 import faiss
+import numpy as np
+from sentence_transformers import SentenceTransformer
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+DEFAULT_KB_PATH = Path("data/disease_knowledge_base.json")
+DEFAULT_INDEX_PATH = Path("data/faiss_index.bin")
+DEFAULT_EMBEDDINGS_PATH = Path("data/disease_embeddings.pkl")
+DEFAULT_ENCODER_MODEL = "paraphrase-MiniLM-L3-v2"
+EMERGENCY_SEVERITY_THRESHOLD = 7
 
 
 class DiseaseRAGSystem:
-    """RAG system for disease symptom checking using embeddings and vector search"""
+    """RAG system for disease-symptom retrieval using FAISS and sentence embeddings.
 
-    def __init__(self, knowledge_base_path: str = 'data/disease_knowledge_base.json',
-                 model_name: str = 'paraphrase-MiniLM-L3-v2'):
-        """
-        Initialize the RAG system
+    Attributes:
+        knowledge_base: List of disease document dicts loaded from JSON.
+        disease_names: Ordered list of disease name strings.
+        index: FAISS inner-product index over normalised disease embeddings.
+    """
+
+    def __init__(
+        self,
+        knowledge_base_path: str | Path = DEFAULT_KB_PATH,
+        model_name: str = DEFAULT_ENCODER_MODEL,
+    ) -> None:
+        """Initialise the RAG system.
 
         Args:
-            knowledge_base_path: Path to the disease knowledge base JSON file
-            model_name: Name of the sentence-transformer model to use
+            knowledge_base_path: Path to the disease knowledge-base JSON.
+            model_name: HuggingFace sentence-transformer model identifier.
         """
-        print(f"Initializing Disease RAG System...")
-        print(f"Loading embedding model: {model_name}")
+        logger.info("Initialising RAG system  (encoder=%s)", model_name)
 
-        # Load sentence transformer model for embeddings
-        self.encoder = SentenceTransformer(model_name)
-        self.embedding_dim = self.encoder.get_sentence_embedding_dimension()
+        self._encoder = SentenceTransformer(model_name)
+        self._embedding_dim: int = self._encoder.get_sentence_embedding_dimension()
 
-        # Load knowledge base
-        self.knowledge_base = self._load_knowledge_base(knowledge_base_path)
-        self.disease_names = [doc['disease'] for doc in self.knowledge_base]
+        self.knowledge_base: List[Dict[str, Any]] = self._load_knowledge_base(
+            Path(knowledge_base_path)
+        )
+        self.disease_names: List[str] = [doc["disease"] for doc in self.knowledge_base]
 
-        # Initialize FAISS index
-        self.index = None
-        self.index_path = Path('data/faiss_index.bin')
-        self.embeddings_path = Path('data/disease_embeddings.pkl')
+        self.index: Optional[faiss.Index] = None
+        self._index_path = DEFAULT_INDEX_PATH
+        self._embeddings_path = DEFAULT_EMBEDDINGS_PATH
 
-        # Build or load index
-        if self.index_path.exists() and self.embeddings_path.exists():
-            print("Loading existing FAISS index...")
+        if self._index_path.exists() and self._embeddings_path.exists():
+            logger.info("Loading cached FAISS index")
             self._load_index()
         else:
-            print("Building FAISS index from scratch...")
+            logger.info("Building FAISS index from scratch")
             self._build_index()
 
-        print(f"✓ RAG System initialized with {len(self.knowledge_base)} diseases\n")
+        logger.info(
+            "RAG system ready  (%d diseases, %d vectors)",
+            len(self.knowledge_base),
+            self.index.ntotal,
+        )
 
-    def _load_knowledge_base(self, path: str) -> List[Dict]:
-        """Load the disease knowledge base from JSON"""
-        with open(path, 'r', encoding='utf-8') as f:
-            kb = json.load(f)
-        print(f"Loaded {len(kb)} disease documents")
+    def __repr__(self) -> str:
+        return (
+            f"DiseaseRAGSystem(diseases={len(self.knowledge_base)}, "
+            f"dim={self._embedding_dim})"
+        )
+
+    # ------------------------------------------------------------------
+    # Index management
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _load_knowledge_base(path: Path) -> List[Dict[str, Any]]:
+        """Load the disease knowledge base from a JSON file."""
+        with open(path, "r", encoding="utf-8") as fh:
+            kb: List[Dict[str, Any]] = json.load(fh)
+        logger.info("Loaded %d disease documents from %s", len(kb), path)
         return kb
 
-    def _build_index(self):
-        """Build FAISS index from disease documents"""
-        print("Encoding disease documents...")
-
-        # Create embeddings for all disease documents
-        texts = [doc['text_document'] for doc in self.knowledge_base]
-        embeddings = self.encoder.encode(texts, show_progress_bar=True,
-                                          convert_to_numpy=True)
-
-        # Normalize embeddings for cosine similarity
+    def _build_index(self) -> None:
+        """Encode all disease documents and build a FAISS inner-product index."""
+        texts = [doc["text_document"] for doc in self.knowledge_base]
+        embeddings: np.ndarray = self._encoder.encode(
+            texts, show_progress_bar=True, convert_to_numpy=True
+        )
         faiss.normalize_L2(embeddings)
 
-        # Create FAISS index (using Inner Product for normalized vectors = cosine similarity)
-        self.index = faiss.IndexFlatIP(self.embedding_dim)
+        self.index = faiss.IndexFlatIP(self._embedding_dim)
         self.index.add(embeddings)
-
-        # Save index and embeddings
         self._save_index(embeddings)
+        logger.info("Built FAISS index with %d vectors", self.index.ntotal)
 
-        print(f"✓ FAISS index built with {self.index.ntotal} vectors")
+    def _save_index(self, embeddings: np.ndarray) -> None:
+        """Persist the FAISS index and raw embeddings to disk."""
+        self._index_path.parent.mkdir(parents=True, exist_ok=True)
+        faiss.write_index(self.index, str(self._index_path))
+        with open(self._embeddings_path, "wb") as fh:
+            pickle.dump(embeddings, fh)
+        logger.debug("Index saved to %s", self._index_path)
 
-    def _save_index(self, embeddings: np.ndarray):
-        """Save FAISS index and embeddings to disk"""
-        self.index_path.parent.mkdir(exist_ok=True)
+    def _load_index(self) -> None:
+        """Load a previously saved FAISS index."""
+        self.index = faiss.read_index(str(self._index_path))
+        logger.debug("Loaded FAISS index with %d vectors", self.index.ntotal)
 
-        # Save FAISS index
-        faiss.write_index(self.index, str(self.index_path))
+    # ------------------------------------------------------------------
+    # Retrieval
+    # ------------------------------------------------------------------
 
-        # Save embeddings for reference
-        with open(self.embeddings_path, 'wb') as f:
-            pickle.dump(embeddings, f)
-
-        print(f"Index saved to {self.index_path}")
-
-    def _load_index(self):
-        """Load FAISS index from disk"""
-        self.index = faiss.read_index(str(self.index_path))
-        print(f"Loaded FAISS index with {self.index.ntotal} vectors")
-
-    def retrieve_relevant_diseases(self, symptoms: List[str],
-                                     top_k: int = 5) -> List[Dict]:
-        """
-        Retrieve most relevant diseases based on symptoms
+    def retrieve_relevant_diseases(
+        self, symptoms: List[str], top_k: int = 5
+    ) -> List[Dict[str, Any]]:
+        """Retrieve the *top_k* most relevant diseases for the given symptoms.
 
         Args:
-            symptoms: List of symptom strings
-            top_k: Number of top results to return
+            symptoms: Patient-reported symptom strings (underscore or space separated).
+            top_k: Number of results to return.
 
         Returns:
-            List of disease documents with similarity scores
+            List of disease dicts augmented with similarity scores and overlap info.
         """
-        # Create query from symptoms
-        symptom_text = "Patient symptoms: " + ", ".join(symptoms)
+        query_text = "Patient symptoms: " + ", ".join(symptoms)
+        query_vec: np.ndarray = self._encoder.encode(
+            [query_text], convert_to_numpy=True
+        )
+        faiss.normalize_L2(query_vec)
 
-        # Encode query
-        query_embedding = self.encoder.encode([symptom_text], convert_to_numpy=True)
-        faiss.normalize_L2(query_embedding)
+        similarities, indices = self.index.search(query_vec, top_k)
 
-        # Search in FAISS index
-        similarities, indices = self.index.search(query_embedding, top_k)
+        reported: Set[str] = {s.lower().replace("_", " ") for s in symptoms}
+        results: List[Dict[str, Any]] = []
 
-        # Prepare results with metadata
-        results = []
-        for idx, similarity in zip(indices[0], similarities[0]):
-            disease_doc = self.knowledge_base[idx].copy()
-            disease_doc['similarity_score'] = float(similarity)
-            disease_doc['confidence_percentage'] = round(float(similarity) * 100, 1)
+        for idx, sim in zip(indices[0], similarities[0]):
+            doc = self.knowledge_base[idx].copy()
+            doc["similarity_score"] = float(sim)
+            doc["confidence_percentage"] = round(float(sim) * 100, 1)
 
-            # Calculate symptom overlap
-            reported_symptoms = set(s.lower().replace('_', ' ') for s in symptoms)
-            disease_symptoms = set(disease_doc['symptoms'])
-            overlap = reported_symptoms.intersection(disease_symptoms)
-            disease_doc['symptom_overlap'] = list(overlap)
-            disease_doc['symptom_overlap_count'] = len(overlap)
-            disease_doc['symptom_overlap_percentage'] = round(
-                len(overlap) / len(reported_symptoms) * 100, 1
-            ) if reported_symptoms else 0
-
-            results.append(disease_doc)
+            overlap = reported.intersection(set(doc["symptoms"]))
+            doc["symptom_overlap"] = sorted(overlap)
+            doc["symptom_overlap_count"] = len(overlap)
+            doc["symptom_overlap_percentage"] = (
+                round(len(overlap) / len(reported) * 100, 1) if reported else 0.0
+            )
+            results.append(doc)
 
         return results
 
+    # ------------------------------------------------------------------
+    # Emergency detection
+    # ------------------------------------------------------------------
+
+    @lru_cache(maxsize=1)
     def get_emergency_symptoms(self) -> Dict[str, int]:
-        """Return a mapping of emergency symptoms with severity >= 7"""
-        emergency = {}
+        """Return a mapping of symptom -> severity for all high-severity symptoms."""
+        emergency: Dict[str, int] = {}
         for doc in self.knowledge_base:
-            for symptom_detail in doc['symptom_details']:
-                if symptom_detail['severity'] >= 7:
-                    emergency[symptom_detail['symptom']] = symptom_detail['severity']
+            for detail in doc["symptom_details"]:
+                if detail["severity"] >= EMERGENCY_SEVERITY_THRESHOLD:
+                    emergency[detail["symptom"]] = detail["severity"]
         return emergency
 
-    def check_emergency_symptoms(self, symptoms: List[str]) -> Tuple[bool, List[str]]:
-        """
-        Check if any reported symptoms are emergency symptoms
+    def check_emergency_symptoms(
+        self, symptoms: List[str]
+    ) -> Tuple[bool, List[str]]:
+        """Check whether any reported symptoms are flagged as emergency-level.
 
         Returns:
-            (is_emergency, list_of_emergency_symptoms)
+            Tuple of (is_emergency, list_of_matching_emergency_symptoms).
         """
-        emergency_symptoms = self.get_emergency_symptoms()
-        reported_symptoms = set(s.lower().replace('_', ' ') for s in symptoms)
+        emergency_map = self.get_emergency_symptoms()
+        reported = {s.lower().replace("_", " ") for s in symptoms}
+        found = sorted(reported.intersection(emergency_map.keys()))
+        return bool(found), found
 
-        found_emergency = []
-        for symptom in reported_symptoms:
-            if symptom in emergency_symptoms:
-                found_emergency.append(symptom)
+    # ------------------------------------------------------------------
+    # Context formatting
+    # ------------------------------------------------------------------
 
-        return len(found_emergency) > 0, found_emergency
-
-    def format_retrieval_context(self, retrieved_docs: List[Dict]) -> str:
-        """Format retrieved documents into a context string for LLM"""
-        context_parts = []
-
+    def format_retrieval_context(self, retrieved_docs: List[Dict[str, Any]]) -> str:
+        """Build a text context block from retrieved documents for LLM consumption."""
+        parts: List[str] = []
         for i, doc in enumerate(retrieved_docs, 1):
-            context = f"""
-Disease #{i}: {doc['disease'].title()}
-Confidence: {doc['confidence_percentage']}%
-Symptom Match: {doc['symptom_overlap_count']} symptoms overlap ({doc['symptom_overlap_percentage']}%)
+            matching = (
+                ", ".join(doc["symptom_overlap"]) if doc["symptom_overlap"] else "None"
+            )
+            precautions = "\n".join(f"  - {p}" for p in doc["precautions"])
+            block = (
+                f"Disease #{i}: {doc['disease'].title()}\n"
+                f"Confidence: {doc['confidence_percentage']}%\n"
+                f"Symptom match: {doc['symptom_overlap_count']} "
+                f"({doc['symptom_overlap_percentage']}%)\n\n"
+                f"Description:\n{doc['description']}\n\n"
+                f"Typical symptoms:\n{', '.join(doc['symptoms'][:10])}\n\n"
+                f"Severity: {doc['urgency']}\n\n"
+                f"Precautions:\n{precautions}\n\n"
+                f"Matching symptoms: {matching}\n"
+                f"---"
+            )
+            parts.append(block)
+        return "\n\n".join(parts)
 
-Description:
-{doc['description']}
+    # ------------------------------------------------------------------
+    # Lookup helpers
+    # ------------------------------------------------------------------
 
-Typical Symptoms:
-{', '.join(doc['symptoms'][:10])}
-
-Severity: {doc['urgency']}
-
-Recommended Precautions:
-{chr(10).join([f"• {p}" for p in doc['precautions']])}
-
-Matching Symptoms: {', '.join(doc['symptom_overlap']) if doc['symptom_overlap'] else 'None'}
----
-"""
-            context_parts.append(context.strip())
-
-        return "\n\n".join(context_parts)
-
-    def get_disease_by_name(self, disease_name: str) -> Dict:
-        """Retrieve full information for a specific disease"""
-        disease_name_lower = disease_name.lower()
+    def get_disease_by_name(self, disease_name: str) -> Optional[Dict[str, Any]]:
+        """Look up a single disease document by name (case-insensitive)."""
+        target = disease_name.lower()
         for doc in self.knowledge_base:
-            if doc['disease'] == disease_name_lower:
+            if doc["disease"] == target:
                 return doc
         return None
 
-    def get_all_symptoms(self) -> List[str]:
-        """Get a list of all unique symptoms in the knowledge base"""
-        all_symptoms = set()
+    @lru_cache(maxsize=1)
+    def get_all_symptoms(self) -> Tuple[str, ...]:
+        """Return a sorted tuple of every unique symptom in the knowledge base."""
+        symptoms: Set[str] = set()
         for doc in self.knowledge_base:
-            all_symptoms.update(doc['symptoms'])
-        return sorted(list(all_symptoms))
-
-
-def main():
-    """Test the RAG system"""
-    print("=== Disease RAG System Test ===\n")
-
-    # Initialize RAG system
-    rag = DiseaseRAGSystem()
-
-    # Test query
-    test_symptoms = [
-        "itching",
-        "skin_rash",
-        "nodal_skin_eruptions",
-        "dischromic_patches"
-    ]
-
-    print(f"Test Query: {', '.join(test_symptoms)}\n")
-
-    # Check for emergency symptoms
-    is_emergency, emergency_symptoms = rag.check_emergency_symptoms(test_symptoms)
-    if is_emergency:
-        print(f"⚠️  EMERGENCY SYMPTOMS DETECTED: {', '.join(emergency_symptoms)}")
-        print("🚨 Seek immediate medical attention!\n")
-
-    # Retrieve relevant diseases
-    print("Retrieving relevant diseases...\n")
-    results = rag.retrieve_relevant_diseases(test_symptoms, top_k=3)
-
-    # Display results
-    for i, result in enumerate(results, 1):
-        print(f"\n{'='*60}")
-        print(f"Result #{i}: {result['disease'].upper()}")
-        print(f"{'='*60}")
-        print(f"Confidence: {result['confidence_percentage']}%")
-        print(f"Symptom Match: {result['symptom_overlap_count']}/{len(test_symptoms)} symptoms")
-        print(f"\nDescription:\n{result['description']}")
-        print(f"\nUrgency: {result['urgency']}")
-        print(f"\nMatching Symptoms:")
-        for symptom in result['symptom_overlap']:
-            print(f"  ✓ {symptom}")
-        print(f"\nPrecautions:")
-        for prec in result['precautions']:
-            print(f"  • {prec}")
-
-    print("\n" + "="*60)
-    print("✓ RAG System test complete!")
-
-
-if __name__ == "__main__":
-    main()
+            symptoms.update(doc["symptoms"])
+        return tuple(sorted(symptoms))

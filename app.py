@@ -1,723 +1,562 @@
 """
-Disease Symptom Checker - Streamlit Web Interface
-A user-friendly web app for disease diagnosis using RAG + LLM
+MediSense -- Streamlit web interface.
+
+Provides a polished, dark-themed UI for symptom analysis powered by
+the RAG retrieval engine and pluggable LLM backends.
 """
 
-import streamlit as st
-import sys
+import logging
+import os
 from pathlib import Path
-import time
 
-# Import our modules
+import streamlit as st
+
 from disease_rag_system import DiseaseRAGSystem
-from llm_interface import create_llm_interface, DiseaseLLMAnalyzer
+from llm_interface import DiseaseLLMAnalyzer, create_llm_interface
 import prepare_knowledge_base
 
+logger = logging.getLogger(__name__)
 
-# Page configuration
+# ═══════════════════════════════════════════════════════════════════════════
+# Page config  (must be first Streamlit call)
+# ═══════════════════════════════════════════════════════════════════════════
+
 st.set_page_config(
-    page_title="MediSense AI",
-    page_icon="⚕",
+    page_title="MediSense",
+    page_icon="M",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Custom CSS for better styling
+# ═══════════════════════════════════════════════════════════════════════════
+# Design system -- injected CSS
+# ═══════════════════════════════════════════════════════════════════════════
+
 st.markdown("""
 <style>
-    .main-header {
-        font-size: 3rem;
-        color: #1f77b4;
-        text-align: center;
-        margin-bottom: 1rem;
-    }
-    .sub-header {
-        font-size: 1.5rem;
-        color: #666;
-        text-align: center;
-        margin-bottom: 2rem;
-    }
-    .free-badge {
-        background-color: #28a745;
-        color: white;
-        padding: 0.3rem 0.8rem;
-        border-radius: 15px;
-        font-weight: bold;
-    }
-    .warning-box {
-        background-color: #fff3cd;
-        border-left: 5px solid #ffc107;
-        padding: 1rem;
-        margin: 1rem 0;
-    }
-    .success-box {
-        background-color: #d4edda;
-        border-left: 5px solid #28a745;
-        padding: 1rem;
-        margin: 1rem 0;
-    }
-    .error-box {
-        background-color: #f8d7da;
-        border-left: 5px solid #dc3545;
-        padding: 1rem;
-        margin: 1rem 0;
-    }
-    .info-box {
-        background-color: #d1ecf1;
-        border-left: 5px solid #17a2b8;
-        padding: 1rem;
-        margin: 1rem 0;
-    }
+/* ---------- base palette ---------- */
+:root {
+    --bg-primary: #0e1117;
+    --bg-card: #161b22;
+    --bg-card-hover: #1c2333;
+    --accent: #58a6ff;
+    --accent-dim: rgba(88,166,255,.12);
+    --text-primary: #e6edf3;
+    --text-secondary: #8b949e;
+    --border: #30363d;
+    --success: #3fb950;
+    --warning: #d29922;
+    --danger: #f85149;
+}
+
+/* ---------- header ---------- */
+.medisense-header {
+    text-align: center;
+    padding: 2.5rem 0 0.5rem;
+}
+.medisense-header h1 {
+    font-size: 2.6rem;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, #58a6ff 0%, #3fb950 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin: 0;
+}
+.medisense-header p {
+    color: var(--text-secondary);
+    font-size: 1.05rem;
+    margin-top: 0.3rem;
+}
+
+/* ---------- metric cards ---------- */
+.metric-row {
+    display: flex;
+    gap: 1rem;
+    margin: 1.5rem 0;
+}
+.metric-card {
+    flex: 1;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+    text-align: center;
+    transition: border-color 0.2s;
+}
+.metric-card:hover { border-color: var(--accent); }
+.metric-card .value {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--accent);
+}
+.metric-card .label {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+/* ---------- result card ---------- */
+.result-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+    transition: border-color 0.2s;
+}
+.result-card:hover { border-color: var(--accent); }
+.result-card h4 {
+    margin: 0 0 0.5rem;
+    color: var(--text-primary);
+}
+.result-card .conf-badge {
+    display: inline-block;
+    background: var(--accent-dim);
+    color: var(--accent);
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+/* ---------- alert boxes ---------- */
+.alert-box {
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    margin: 1rem 0;
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+.alert-emergency {
+    background: rgba(248,81,73,.1);
+    border-left: 4px solid var(--danger);
+    color: var(--danger);
+}
+.alert-warn {
+    background: rgba(210,153,34,.08);
+    border-left: 4px solid var(--warning);
+    color: var(--warning);
+}
+.alert-info {
+    background: var(--accent-dim);
+    border-left: 4px solid var(--accent);
+    color: var(--accent);
+}
+.alert-success {
+    background: rgba(63,185,80,.08);
+    border: 1px solid rgba(63,185,80,.25);
+    border-radius: 10px;
+    padding: 1.25rem;
+    margin: 1rem 0;
+    color: var(--text-primary);
+    line-height: 1.65;
+}
+
+/* ---------- symptom pill ---------- */
+.symptom-pill {
+    display: inline-block;
+    background: var(--accent-dim);
+    color: var(--accent);
+    border: 1px solid rgba(88,166,255,.2);
+    padding: 4px 14px;
+    border-radius: 20px;
+    margin: 3px;
+    font-size: 0.85rem;
+}
+
+/* ---------- misc overrides ---------- */
+.stTabs [data-baseweb="tab-list"] { gap: 0; }
+.stTabs [data-baseweb="tab"] {
+    padding: 10px 24px;
+    font-weight: 500;
+}
+
+/* hide streamlit branding */
+#MainMenu, footer, header { visibility: hidden; }
 </style>
 """, unsafe_allow_html=True)
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Cached initialisation
+# ═══════════════════════════════════════════════════════════════════════════
+
 @st.cache_resource
-def initialize_system(provider):
-    """Initialize RAG system and LLM (cached)"""
-    with st.spinner(f"Initializing system with {provider}..."):
-        # Check if knowledge base exists
-        kb_path = Path('data/disease_knowledge_base.json')
-        if not kb_path.exists():
-            st.info("Creating knowledge base for the first time...")
-            prepare_knowledge_base.main()
-
-        # Initialize RAG system
-        rag = DiseaseRAGSystem()
-
-        # Initialize LLM
-        llm = create_llm_interface(provider=provider)
-
-        # Create analyzer
-        analyzer = DiseaseLLMAnalyzer(rag, llm)
-
-    return rag, analyzer
+def _init_system(provider: str):
+    """Initialise RAG + LLM (cached across re-runs)."""
+    kb_path = Path("data/disease_knowledge_base.json")
+    if not kb_path.exists():
+        prepare_knowledge_base.main()
+    rag = DiseaseRAGSystem()
+    llm = create_llm_interface(provider=provider)
+    analyser = DiseaseLLMAnalyzer(rag, llm)
+    return rag, analyser
 
 
-def detect_providers():
-    """Detect available LLM providers"""
-    providers = []
-
-    # Check Ollama
+def _detect_providers() -> list[tuple[str, str, bool]]:
+    """Return list of (code, label, available) for each LLM backend."""
+    providers: list[tuple[str, str, bool]] = []
+    # Ollama
     try:
         import requests
-        response = requests.get("http://localhost:11434/api/tags", timeout=2)
-        if response.status_code == 200:
-            providers.append(("ollama", "Ollama (FREE - Local)", "✓", True))
-    except:
-        providers.append(("ollama", "Ollama (FREE - Not Running)", "!", False))
-
-    # Check Hugging Face
+        r = requests.get("http://localhost:11434/api/tags", timeout=2)
+        providers.append(("ollama", "Ollama (Local)", r.status_code == 200))
+    except Exception:
+        providers.append(("ollama", "Ollama (Not Running)", False))
+    # HuggingFace
     try:
-        import transformers
-        import torch
-        providers.append(("huggingface", "Hugging Face (FREE - Local)", "✓", True))
-    except:
-        providers.append(("huggingface", "Hugging Face (Not Installed)", "X", False))
-
-    # Check API keys
-    import os
-    if os.environ.get('OPENAI_API_KEY'):
-        providers.append(("openai", "OpenAI GPT (PAID)", "✓", True))
-    else:
-        providers.append(("openai", "OpenAI (No API Key)", "-", False))
-
-    if os.environ.get('ANTHROPIC_API_KEY'):
-        providers.append(("anthropic", "Anthropic Claude (PAID)", "✓", True))
-    else:
-        providers.append(("anthropic", "Anthropic (No API Key)", "-", False))
-
+        import transformers, torch  # noqa: F401
+        providers.append(("huggingface", "HuggingFace (Local)", True))
+    except ImportError:
+        providers.append(("huggingface", "HuggingFace (N/A)", False))
+    # OpenAI
+    ok = bool(os.environ.get("OPENAI_API_KEY"))
+    providers.append(("openai", "OpenAI GPT", ok))
+    # Anthropic
+    ok = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    providers.append(("anthropic", "Anthropic Claude", ok))
     return providers
 
 
-def main():
-    """Main Streamlit application"""
+# ═══════════════════════════════════════════════════════════════════════════
+# Layout
+# ═══════════════════════════════════════════════════════════════════════════
 
+def main() -> None:
     # Header
-    st.markdown('<h1 class="main-header">MediSense AI</h1>', unsafe_allow_html=True)
-    st.markdown('<p class="sub-header">Intelligent Disease Symptom Analysis</p>', unsafe_allow_html=True)
-
-    # Sidebar
-    with st.sidebar:
-        st.header("Settings")
-
-        # Provider selection
-        st.subheader("LLM Provider")
-        providers = detect_providers()
-
-        # Show provider status
-        for code, name, icon, available in providers:
-            if available:
-                st.success(f"{icon} {name}")
-            else:
-                st.warning(f"{icon} {name}")
-
-        # Select available provider
-        available_providers = [p for p in providers if p[3]]
-
-        if not available_providers:
-            st.error("No LLM providers available!")
-            st.markdown("""
-            **To use this app, install one of these:**
-
-            **Option 1 (Recommended):**
-            - Install Ollama from [ollama.ai](https://ollama.ai)
-            - Run: `ollama run llama3.2`
-
-            **Option 2:**
-            - Install: `pip install transformers torch`
-            - Select Hugging Face as provider
-            """)
-            st.stop()
-
-        provider_choice = st.selectbox(
-            "Choose Provider",
-            options=[p[0] for p in available_providers],
-            format_func=lambda x: next(p[1] for p in available_providers if p[0] == x),
-            help="Select which AI model to use for analysis"
-        )
-
-        st.divider()
-
-        # About section
-        st.subheader("About")
-        st.markdown("""
-        This tool uses:
-        - **RAG** (Retrieval-Augmented Generation)
-        - **41 diseases** in knowledge base
-        - **133 symptoms** tracked
-        - **Evidence-based** medical info
-
-        **Disclaimer:** This is for informational
-        purposes only. Always consult healthcare
-        professionals for medical advice.
-        """)
-
-    # Main content area
-    tab1, tab2, tab3, tab4 = st.tabs(["Symptom Checker", "Demo Cases", "Browse Diseases", "About"])
-
-    with tab1:
-        symptom_checker_tab(provider_choice)
-
-    with tab2:
-        demo_cases_tab(provider_choice)
-
-    with tab3:
-        browse_diseases_tab()
-
-    with tab4:
-        about_tab()
-
-
-def symptom_checker_tab(provider):
-    """Symptom checker interface"""
-    st.header("Enter Your Symptoms")
-
-    # Initialize system
-    try:
-        rag, analyzer = initialize_system(provider)
-    except Exception as e:
-        st.error(f"Error initializing system: {e}")
-        return
-
-    # Get all available symptoms
-    all_symptoms = rag.get_all_symptoms()
-
-    # Symptom input methods
-    input_method = st.radio(
-        "How would you like to enter symptoms?",
-        ["Select from list", "Type manually"],
-        horizontal=True
+    st.markdown(
+        '<div class="medisense-header">'
+        "<h1>MediSense</h1>"
+        "<p>Symptom Analysis Powered by RAG + LLM</p>"
+        "</div>",
+        unsafe_allow_html=True,
     )
 
-    symptoms = []
+    # Sidebar ---------------------------------------------------------------
+    with st.sidebar:
+        st.markdown("### Configuration")
+        providers = _detect_providers()
+        available = [p for p in providers if p[2]]
 
-    if input_method == "Select from list":
-        st.info(f"Choose symptoms from {len(all_symptoms)} available options")
+        if not available:
+            st.error("No LLM provider found.")
+            st.markdown(
+                "Install [Ollama](https://ollama.ai) or run "
+                "`pip install transformers torch`."
+            )
+            st.stop()
+
+        provider = st.selectbox(
+            "LLM Provider",
+            options=[p[0] for p in available],
+            format_func=lambda x: next(p[1] for p in available if p[0] == x),
+        )
+
+        st.divider()
+        st.caption(
+            "**Disclaimer** -- This tool is for informational purposes only. "
+            "Always consult qualified healthcare professionals."
+        )
+
+    # Tabs ------------------------------------------------------------------
+    tab_check, tab_demo, tab_browse, tab_about = st.tabs(
+        ["Symptom Checker", "Demo Cases", "Browse Diseases", "About"]
+    )
+    with tab_check:
+        _tab_checker(provider)
+    with tab_demo:
+        _tab_demos(provider)
+    with tab_browse:
+        _tab_browse(provider)
+    with tab_about:
+        _tab_about()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Tab: Symptom Checker
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _tab_checker(provider: str) -> None:
+    try:
+        rag, analyser = _init_system(provider)
+    except Exception as exc:
+        st.error(f"System initialisation failed: {exc}")
+        return
+
+    all_symptoms = list(rag.get_all_symptoms())
+
+    mode = st.radio(
+        "Input method", ["Select from list", "Type manually"], horizontal=True
+    )
+    symptoms: list[str] = []
+    if mode == "Select from list":
         symptoms = st.multiselect(
-            "Select symptoms (you can select multiple)",
+            f"Choose symptoms ({len(all_symptoms)} available)",
             options=all_symptoms,
-            help="Start typing to filter symptoms"
+            help="Start typing to filter",
         )
     else:
-        symptom_input = st.text_area(
+        raw = st.text_area(
             "Enter symptoms (comma-separated)",
-            placeholder="Example: fever, cough, headache, fatigue",
-            help="Enter symptoms separated by commas"
+            placeholder="e.g. fever, cough, headache, fatigue",
         )
-        if symptom_input:
-            symptoms = [s.strip().replace(' ', '_').lower() for s in symptom_input.split(',')]
-            symptoms = [s for s in symptoms if s]
+        if raw:
+            symptoms = [s.strip().replace(" ", "_").lower() for s in raw.split(",") if s.strip()]
 
-    # Set default number of diseases to analyze
-    top_k = 5
-
-    # Analyze button
-    if st.button("Analyze Symptoms", type="primary", use_container_width=True):
+    if st.button("Analyse Symptoms", type="primary", use_container_width=True):
         if not symptoms:
-            st.warning("Please enter at least one symptom!")
+            st.warning("Enter at least one symptom.")
         else:
-            analyze_symptoms(symptoms, analyzer, rag, top_k)
+            _run_analysis(symptoms, analyser, rag)
 
 
-def analyze_symptoms(symptoms, analyzer, rag, top_k):
-    """Analyze symptoms and display results"""
-
+def _run_analysis(
+    symptoms: list[str], analyser: DiseaseLLMAnalyzer, rag: DiseaseRAGSystem
+) -> None:
     st.divider()
-    st.subheader("Analysis Results")
 
-    # Show entered symptoms
-    st.markdown("**Your Symptoms:**")
-    cols = st.columns(min(len(symptoms), 4))
-    for idx, symptom in enumerate(symptoms):
-        with cols[idx % len(cols)]:
-            st.info(f"• {symptom.replace('_', ' ')}")
+    # Symptom pills
+    pills_html = " ".join(
+        f'<span class="symptom-pill">{s.replace("_", " ")}</span>' for s in symptoms
+    )
+    st.markdown(f"**Reported symptoms:** {pills_html}", unsafe_allow_html=True)
 
-    # Check for emergency
-    is_emergency, emergency_symptoms = rag.check_emergency_symptoms(symptoms)
+    # Emergency check
+    is_emerg, emerg_list = rag.check_emergency_symptoms(symptoms)
+    if is_emerg:
+        st.markdown(
+            '<div class="alert-box alert-emergency">'
+            f"<strong>Emergency symptoms detected:</strong> {', '.join(emerg_list)}<br>"
+            "Seek immediate medical attention."
+            "</div>",
+            unsafe_allow_html=True,
+        )
 
-    if is_emergency:
-        st.markdown("""
-        <div class="error-box">
-            <h3>EMERGENCY ALERT</h3>
-            <p><strong>Emergency symptoms detected:</strong> {}</p>
-            <p><strong>SEEK IMMEDIATE MEDICAL ATTENTION!</strong></p>
-        </div>
-        """.format(', '.join(emergency_symptoms)), unsafe_allow_html=True)
+    # Retrieval
+    with st.spinner("Searching knowledge base..."):
+        docs = rag.retrieve_relevant_diseases(symptoms, top_k=5)
 
-    # Progress bar
-    progress_bar = st.progress(0, text="Starting analysis...")
-
-    # Retrieve diseases
-    progress_bar.progress(20, text="Retrieving relevant diseases from knowledge base...")
-    time.sleep(0.3)
-    retrieved_docs = rag.retrieve_relevant_diseases(symptoms, top_k=top_k)
-
-    # Show matching diseases
-    progress_bar.progress(40, text="Found matching diseases...")
-    st.markdown("### Top Matching Diseases")
-
-    for i, doc in enumerate(retrieved_docs[:3], 1):
-        with st.expander(f"#{i}: {doc['disease'].title()} - {doc['confidence_percentage']}% confidence", expanded=(i==1)):
-            col1, col2 = st.columns([2, 1])
-
-            with col1:
-                st.markdown(f"**Description:**")
-                st.write(doc['description'])
-
-                st.markdown(f"**Matching Symptoms:** ({doc['symptom_overlap_count']} match)")
-                if doc['symptom_overlap']:
-                    for symptom in doc['symptom_overlap']:
-                        st.success(f"{symptom.replace('_', ' ')}")
-
-            with col2:
-                st.metric("Confidence", f"{doc['confidence_percentage']}%")
-                st.metric("Symptom Match", f"{doc['symptom_overlap_count']}/{len(symptoms)}")
-
-                st.markdown(f"**Urgency:**")
-                st.caption(doc['urgency'])
-
-                st.markdown("**Precautions:**")
-                for prec in doc['precautions'][:3]:
-                    st.caption(f"• {prec}")
-
-    # LLM Analysis
-    progress_bar.progress(60, text="Generating AI analysis...")
-    time.sleep(0.3)
-
-    try:
-        result = analyzer.analyze_symptoms(symptoms, top_k=top_k)
-
-        progress_bar.progress(100, text="Analysis complete!")
-        time.sleep(0.3)
-        progress_bar.empty()
-
-        # Display LLM analysis
-        st.divider()
-        st.markdown("### AI Medical Analysis")
-
-        st.markdown("""
-        <div class="success-box">
-        {}
-        </div>
-        """.format(result['llm_analysis'].replace('\n', '<br>')), unsafe_allow_html=True)
-
-        # References
-        with st.expander("Medical References"):
-            for ref in result['references']:
-                st.markdown(f"**[{ref['ref_number']}] {ref['disease']}** - {ref['confidence']}% confidence")
-                st.caption(ref['description'][:200] + "...")
-                st.caption(f"Matching symptoms: {', '.join(ref['matching_symptoms'][:5])}")
-                st.divider()
-
-    except Exception as e:
-        progress_bar.empty()
-        st.error(f"Error during AI analysis: {e}")
-
-    # Disclaimer
-    st.divider()
-    st.markdown("""
-    <div class="warning-box">
-        <strong>Important Disclaimer:</strong><br>
-        This analysis is for informational purposes only and should not replace professional
-        medical advice, diagnosis, or treatment. Always consult qualified healthcare providers
-        for medical concerns.
-    </div>
-    """, unsafe_allow_html=True)
-
-
-def demo_cases_tab(provider):
-    """Demo cases interface"""
-    st.header("Demo Cases")
-    st.markdown("Try these pre-configured cases to see the system in action")
-
-    demo_cases = [
-        {
-            'name': 'Fungal Infection',
-            'symptoms': ['itching', 'skin_rash', 'nodal_skin_eruptions', 'dischromic_patches'],
-            'description': 'Common skin infection symptoms'
-        },
-        {
-            'name': 'Common Cold',
-            'symptoms': ['continuous_sneezing', 'chills', 'fatigue', 'cough', 'headache'],
-            'description': 'Typical cold and flu symptoms'
-        },
-        {
-            'name': 'Diabetes Indicators',
-            'symptoms': ['fatigue', 'weight_loss', 'excessive_hunger', 'increased_appetite', 'polyuria'],
-            'description': 'Classic diabetes warning signs'
-        }
-    ]
-
-    # Display demo cases
-    cols = st.columns(len(demo_cases))
-
-    for idx, case in enumerate(demo_cases):
-        with cols[idx]:
-            st.markdown(f"### {case['name']}")
-            st.caption(case['description'])
-            st.markdown("**Symptoms:**")
-            for symptom in case['symptoms']:
-                st.caption(f"• {symptom.replace('_', ' ')}")
-
-            if st.button(f"Analyze", key=f"demo_{idx}", use_container_width=True):
-                st.session_state['demo_case'] = case
-                st.session_state['run_demo'] = True
-
-    # Run selected demo
-    if st.session_state.get('run_demo', False):
-        st.divider()
-        case = st.session_state['demo_case']
-        st.subheader(f"Analyzing: {case['name']}")
-
-        try:
-            rag, analyzer = initialize_system(provider)
-            analyze_symptoms(case['symptoms'], analyzer, rag, 5)
-        except Exception as e:
-            st.error(f"Error: {e}")
-
-        st.session_state['run_demo'] = False
-
-
-def browse_diseases_tab():
-    """Browse all diseases in knowledge base"""
-    st.header("Browse Diseases")
-
-    try:
-        rag, _ = initialize_system("ollama")  # Just need RAG, provider doesn't matter
-
-        st.info(f"Browse through {len(rag.knowledge_base)} diseases in our knowledge base")
-
-        # Search/filter
-        search = st.text_input("Search diseases", placeholder="Type to filter...")
-
-        # Filter diseases
-        diseases = rag.knowledge_base
-        if search:
-            diseases = [d for d in diseases if search.lower() in d['disease'].lower()]
-
-        st.markdown(f"**Showing {len(diseases)} diseases**")
-
-        # Display diseases
-        for disease in diseases:
-            with st.expander(f"{disease['disease'].title()}"):
-                col1, col2 = st.columns([2, 1])
-
-                with col1:
-                    st.markdown("**Description:**")
-                    st.write(disease['description'])
-
-                    st.markdown("**Common Symptoms:**")
-                    symptom_cols = st.columns(2)
-                    for idx, symptom in enumerate(disease['symptoms'][:10]):
-                        with symptom_cols[idx % 2]:
-                            st.caption(f"• {symptom.replace('_', ' ')}")
-
-                with col2:
-                    st.markdown(f"**Urgency Level:**")
-                    st.markdown(f"{disease['urgency']}")
-
+    st.markdown("#### Top Matching Conditions")
+    for i, doc in enumerate(docs[:3], 1):
+        conf = doc["confidence_percentage"]
+        overlap = doc["symptom_overlap_count"]
+        with st.expander(
+            f"{i}. {doc['disease'].title()} -- {conf}% confidence", expanded=(i == 1)
+        ):
+            c1, c2 = st.columns([2, 1])
+            with c1:
+                st.write(doc["description"])
+                if doc["symptom_overlap"]:
+                    st.markdown("**Matching symptoms:**")
+                    for s in doc["symptom_overlap"]:
+                        st.markdown(f"- {s.replace('_', ' ')}")
+            with c2:
+                st.metric("Confidence", f"{conf}%")
+                st.metric("Overlap", f"{overlap}/{len(symptoms)}")
+                st.caption(doc["urgency"])
+                if doc["precautions"]:
                     st.markdown("**Precautions:**")
-                    for prec in disease['precautions']:
-                        st.caption(f"• {prec}")
+                    for p in doc["precautions"][:3]:
+                        st.caption(f"- {p}")
 
-                    st.metric("Total Symptoms", disease['num_symptoms'])
-                    st.metric("Avg Severity", f"{disease['avg_severity']}/7")
+    # LLM generation
+    with st.spinner("Generating analysis..."):
+        try:
+            result = analyser.analyze_symptoms(symptoms, top_k=5)
+        except Exception as exc:
+            st.error(f"Analysis failed: {exc}")
+            return
 
-    except Exception as e:
-        st.error(f"Error loading diseases: {e}")
+    st.divider()
+    st.markdown("#### Medical Analysis")
+    st.markdown(
+        f'<div class="alert-success">{result["llm_analysis"].replace(chr(10), "<br>")}</div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.expander("References"):
+        for ref in result["references"]:
+            st.markdown(
+                f"**[{ref['ref_number']}] {ref['disease']}** -- "
+                f"{ref['confidence']}% confidence"
+            )
+            st.caption(ref["description"][:200])
+            if ref["matching_symptoms"]:
+                st.caption(f"Matching: {', '.join(ref['matching_symptoms'][:5])}")
+            st.divider()
+
+    st.markdown(
+        '<div class="alert-box alert-warn">'
+        "<strong>Disclaimer:</strong> This analysis is for informational purposes only. "
+        "It does not replace professional medical advice, diagnosis, or treatment."
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
-def about_tab():
-    """About page with project information"""
-    st.header("About MediSense AI")
+# ═══════════════════════════════════════════════════════════════════════════
+# Tab: Demo Cases
+# ═══════════════════════════════════════════════════════════════════════════
 
-    st.markdown("""
-    ## Overview
+_DEMO_CASES = [
+    {
+        "name": "Fungal Infection",
+        "symptoms": ["itching", "skin_rash", "nodal_skin_eruptions", "dischromic_patches"],
+        "desc": "Common dermatological symptoms",
+    },
+    {
+        "name": "Common Cold",
+        "symptoms": ["continuous_sneezing", "chills", "fatigue", "cough", "headache"],
+        "desc": "Typical upper-respiratory symptoms",
+    },
+    {
+        "name": "Diabetes Indicators",
+        "symptoms": ["fatigue", "weight_loss", "excessive_hunger", "increased_appetite", "polyuria"],
+        "desc": "Metabolic warning signs",
+    },
+]
 
-    **MediSense AI** is an intelligent medical diagnosis assistance system that combines
-    **Retrieval-Augmented Generation (RAG)** with **Large Language Models (LLMs)** to provide intelligent
-    disease suggestions based on patient-reported symptoms.
 
-    This system prioritizes **privacy**, **accessibility**, and **accuracy** by running entirely on local
-    AI models - no API costs, no credit card required, and your data stays private on your computer.
-    """)
+def _tab_demos(provider: str) -> None:
+    st.markdown("#### Pre-configured Cases")
+    cols = st.columns(len(_DEMO_CASES))
+    for idx, case in enumerate(_DEMO_CASES):
+        with cols[idx]:
+            st.markdown(
+                f'<div class="result-card">'
+                f'<h4>{case["name"]}</h4>'
+                f'<p style="color:var(--text-secondary);font-size:.88rem">{case["desc"]}</p>'
+                + "".join(f'<span class="symptom-pill">{s.replace("_"," ")}</span>' for s in case["symptoms"])
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+            if st.button("Run", key=f"demo_{idx}", use_container_width=True):
+                st.session_state["_demo_case"] = case
+                st.session_state["_run_demo"] = True
+
+    if st.session_state.get("_run_demo"):
+        case = st.session_state["_demo_case"]
+        st.divider()
+        st.markdown(f"#### Analysing: {case['name']}")
+        try:
+            rag, analyser = _init_system(provider)
+            _run_analysis(case["symptoms"], analyser, rag)
+        except Exception as exc:
+            st.error(str(exc))
+        st.session_state["_run_demo"] = False
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Tab: Browse
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _tab_browse(provider: str) -> None:
+    try:
+        rag, _ = _init_system(provider)
+    except Exception as exc:
+        st.error(str(exc))
+        return
+
+    search = st.text_input("Search diseases", placeholder="Type to filter...")
+    diseases = rag.knowledge_base
+    if search:
+        diseases = [d for d in diseases if search.lower() in d["disease"].lower()]
+
+    st.caption(f"Showing {len(diseases)} of {len(rag.knowledge_base)} diseases")
+
+    for d in diseases:
+        with st.expander(d["disease"].title()):
+            c1, c2 = st.columns([2, 1])
+            with c1:
+                st.write(d["description"])
+                st.markdown("**Symptoms:**")
+                for s in d["symptoms"][:10]:
+                    st.caption(f"- {s.replace('_', ' ')}")
+            with c2:
+                st.metric("Symptom count", d["num_symptoms"])
+                st.metric("Avg severity", f"{d['avg_severity']}/7")
+                st.caption(d["urgency"])
+                if d["precautions"]:
+                    st.markdown("**Precautions:**")
+                    for p in d["precautions"]:
+                        st.caption(f"- {p}")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Tab: About
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _tab_about() -> None:
+    st.markdown("#### About MediSense")
+    st.markdown(
+        "MediSense combines **Retrieval-Augmented Generation** with "
+        "**Large Language Models** to analyse patient-reported symptoms against "
+        "a curated medical knowledge base of **41 diseases** and **133 symptoms**."
+    )
 
     st.divider()
 
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.markdown("""
-        ### Key Technologies
-
-        **RAG System:**
-        - Retrieval-Augmented Generation architecture
-        - FAISS vector database for semantic search
-        - Sentence transformers for embeddings
-        - Top-K disease retrieval algorithm
-
-        **LLM Integration:**
-        - Ollama (FREE - Local models)
-        - Hugging Face (FREE - Direct loading)
-        - OpenAI GPT (Optional paid)
-        - Anthropic Claude (Optional paid)
-
-        **Medical Knowledge Base:**
-        - 41 diseases documented
-        - 133 unique symptoms tracked
-        - 4,920 disease-symptom mappings
-        - Severity weights (1-7 scale)
-        - Evidence-based precautionary measures
-        """)
-
-    with col2:
-        st.markdown("""
-        ### System Architecture
-
-        **Data Flow:**
-        1. User enters symptoms
-        2. Emergency symptom detection
-        3. Semantic encoding with transformers
-        4. FAISS vector similarity search
-        5. Retrieve top-K relevant diseases
-        6. LLM contextualized analysis
-        7. Formatted output with references
-
-        **Core Components:**
-        - `app.py` - Streamlit web interface
-        - `disease_rag_system.py` - RAG engine
-        - `llm_interface.py` - LLM abstractions
-        - `prepare_knowledge_base.py` - Data processing
-        - `main.py` - CLI interface
-        """)
+    # Metrics row
+    st.markdown(
+        '<div class="metric-row">'
+        '<div class="metric-card"><div class="value">41</div><div class="label">Diseases</div></div>'
+        '<div class="metric-card"><div class="value">133</div><div class="label">Symptoms</div></div>'
+        '<div class="metric-card"><div class="value">4,920</div><div class="label">Mappings</div></div>'
+        '<div class="metric-card"><div class="value">4</div><div class="label">LLM Providers</div></div>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
     st.divider()
 
-    st.markdown("""
-    ### Features & Capabilities
-    """)
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.markdown("""
-        **Analysis Features:**
-        - Semantic symptom matching
-        - Confidence scoring (%)
-        - Symptom overlap analysis
-        - Urgency level assessment
-        - Emergency detection
-        """)
-
-    with col2:
-        st.markdown("""
-        **AI-Powered:**
-        - Contextualized diagnosis
-        - Medical reasoning
-        - Pattern recognition
-        - Evidence-based recommendations
-        - Citation and references
-        """)
-
-    with col3:
-        st.markdown("""
-        **User Experience:**
-        - Multiple input methods
-        - Demo cases
-        - Disease browser
-        - Real-time analysis
-        - Progress indicators
-        """)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown(
+            "**Architecture**\n\n"
+            "1. User reports symptoms\n"
+            "2. Emergency symptom screening\n"
+            "3. Sentence-transformer encoding\n"
+            "4. FAISS cosine-similarity search\n"
+            "5. Top-K disease retrieval\n"
+            "6. LLM contextual analysis\n"
+            "7. Structured output with citations\n"
+        )
+    with c2:
+        st.markdown(
+            "**Tech Stack**\n\n"
+            "| Component | Library |\n"
+            "|---|---|\n"
+            "| Embeddings | sentence-transformers |\n"
+            "| Vector DB | FAISS (Meta) |\n"
+            "| LLM | Ollama / HF / OpenAI / Anthropic |\n"
+            "| Web UI | Streamlit |\n"
+            "| Data | pandas, NumPy |\n"
+        )
 
     st.divider()
-
-    st.markdown("""
-    ### Privacy & Data Security
-
-    **With Local Models (Ollama/Hugging Face):**
-    - All processing happens on your computer
-    - No data sent to external servers
-    - No tracking or analytics
-    - Completely offline capable
-    - Unlimited free usage
-
-    **With Cloud APIs (OpenAI/Anthropic):**
-    - Data sent to provider servers for processing
-    - Subject to provider's privacy policies
-    - API costs apply
-    - Internet connection required
-
-    **Recommendation:** Use Ollama or Hugging Face for complete privacy and zero cost.
-    """)
-
+    st.markdown(
+        "**Privacy** -- When using local providers (Ollama / HuggingFace), "
+        "all processing happens on your machine. No data is sent externally."
+    )
     st.divider()
+    st.markdown(
+        '<div class="alert-box alert-warn">'
+        "<strong>Medical Disclaimer:</strong> This system is for educational and "
+        "informational purposes only. It is not a substitute for professional "
+        "medical advice, diagnosis, or treatment. Always consult qualified "
+        "healthcare providers for medical concerns."
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
-    st.markdown("""
-    ### Performance & Requirements
 
-    **System Requirements:**
-    - **Minimum:** 4GB RAM, modern browser
-    - **Recommended:** 8GB+ RAM, Ollama installed
-    - **Internet:** First-time model download only
-
-    **Performance:**
-    - **First run:** 5-10 seconds (model loading)
-    - **Subsequent runs:** 1-3 seconds per query
-    - **Memory usage:** ~500MB
-    - **Disk space:** ~1GB for models
-    """)
-
-    st.divider()
-
-    st.markdown("""
-    ### Medical Datasets
-
-    The system uses curated medical datasets:
-    - **symptom_Description.csv** - Disease descriptions and medical information
-    - **symptom_precaution.csv** - Recommended precautionary measures
-    - **Symptom-severity.csv** - Symptom severity weights (1-7 scale)
-    - **dataset.csv** - Comprehensive disease-symptom training data
-
-    All data is processed into a structured knowledge base with rich text descriptions for optimal retrieval.
-    """)
-
-    st.divider()
-
-    st.markdown("""
-    ### How RAG Works
-
-    **Indexing Phase (One-time):**
-    1. Load medical datasets from CSV files
-    2. Clean and standardize data
-    3. Generate rich text documents for each disease
-    4. Create sentence embeddings using transformers
-    5. Build FAISS vector index for fast similarity search
-    6. Cache index for instant subsequent loads
-
-    **Query Phase (Real-time):**
-    1. User enters symptoms (dropdown or text)
-    2. Check for emergency symptoms
-    3. Encode symptoms to vector embeddings
-    4. Search FAISS index for semantic similarity
-    5. Retrieve top-K most relevant diseases
-    6. Format context with retrieved information
-    7. Send to LLM with engineered prompt
-    8. Receive intelligent analysis with citations
-    9. Display results with confidence scores
-    """)
-
-    st.divider()
-
-    st.markdown("""
-    ### Supported LLM Providers
-
-    **Ollama (Recommended - FREE):**
-    - Install from: https://ollama.ai
-    - Local execution on your machine
-    - Fast response times
-    - No API costs
-    - Models: llama3.2, mistral, phi, etc.
-
-    **Hugging Face (Backup - FREE):**
-    - No installation required
-    - Auto-downloads models (~1GB)
-    - Runs locally
-    - Models: google/flan-t5, facebook/opt, etc.
-
-    **OpenAI (Optional - PAID):**
-    - GPT-3.5-turbo, GPT-4
-    - Cloud-based
-    - Requires API key
-
-    **Anthropic (Optional - PAID):**
-    - Claude 3.5 Sonnet models
-    - Cloud-based
-    - Requires API key
-    """)
-
-    st.divider()
-
-    st.markdown("""
-    ### Important Disclaimers
-
-    **MEDICAL DISCLAIMER:**
-
-    This system is for **educational and informational purposes only**. It is **NOT a substitute**
-    for professional medical advice, diagnosis, or treatment.
-
-    **Key Points:**
-    - Always consult qualified healthcare providers for medical concerns
-    - Emergency symptoms require immediate medical attention
-    - The system's suggestions are based on limited training data (41 diseases)
-    - Not all medical conditions are covered
-    - Individual medical history and context matter
-    - This tool cannot replace a doctor's expertise and judgment
-
-    **Emergency Warning:**
-
-    If you experience any emergency symptoms (chest pain, difficulty breathing, severe bleeding, etc.),
-    **SEEK IMMEDIATE MEDICAL ATTENTION**. Do not rely solely on this system for emergency situations.
-    """)
-
-    st.divider()
-
-    st.markdown("""
-    ### Version & Credits
-
-    **Version:** 1.0
-    **Built with:** Python, Streamlit, FAISS, Transformers
-
-    **Credits:**
-    - **Medical Datasets:** Curated open medical symptom datasets
-    - **Embeddings:** sentence-transformers library (Hugging Face)
-    - **Vector Search:** FAISS by Meta AI
-    - **LLMs:** Ollama, Hugging Face, OpenAI, Anthropic
-    - **Web Framework:** Streamlit
-
-    **License:** Open source for educational purposes
-    """)
-
+# ═══════════════════════════════════════════════════════════════════════════
+# Run
+# ═══════════════════════════════════════════════════════════════════════════
 
 if __name__ == "__main__":
     main()

@@ -1,313 +1,241 @@
 """
-Disease Symptom Checker - Main Application
-RAG + LLM System for intelligent disease diagnosis
+MediSense CLI -- command-line interface for symptom analysis.
 
-Usage:
-    python main.py --symptoms "fever,cough,headache" --provider openai
+Usage examples::
+
+    python main.py --demo
     python main.py --interactive
+    python main.py --symptoms "fever,cough,headache"
+    python main.py --symptoms "itching,skin_rash" --provider ollama
 """
 
 import argparse
+import logging
 import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 from disease_rag_system import DiseaseRAGSystem
-from llm_interface import create_llm_interface, DiseaseLLMAnalyzer
+from llm_interface import DiseaseLLMAnalyzer, create_llm_interface
+
+logger = logging.getLogger(__name__)
 
 
-def setup_knowledge_base():
-    """Check if knowledge base exists, if not, create it"""
-    kb_path = Path('data/disease_knowledge_base.json')
+# ═══════════════════════════════════════════════════════════════════════════
+# Helpers
+# ═══════════════════════════════════════════════════════════════════════════
 
-    if not kb_path.exists():
-        print("Knowledge base not found. Creating it now...")
-        print("This may take a moment...\n")
-
-        try:
-            import prepare_knowledge_base
-            prepare_knowledge_base.main()
-            print("\n✓ Knowledge base created successfully!\n")
-        except Exception as e:
-            print(f"Error creating knowledge base: {e}")
-            print("\nPlease run: python prepare_knowledge_base.py")
-            sys.exit(1)
+def _ensure_knowledge_base() -> None:
+    """Build the knowledge base on first run if it does not exist yet."""
+    kb_path = Path("data/disease_knowledge_base.json")
+    if kb_path.exists():
+        return
+    logger.info("Knowledge base not found -- creating it now")
+    import prepare_knowledge_base
+    prepare_knowledge_base.main()
+    logger.info("Knowledge base created")
 
 
-def detect_best_provider():
-    """Detect the best available LLM provider (prioritizes FREE options)"""
+def _detect_provider() -> Optional[str]:
+    """Auto-detect the best available LLM provider.
 
-    # First, check for FREE local options
-    print("Detecting available LLM providers...\n")
+    Priority: Ollama > HuggingFace > OpenAI > Anthropic.
+    Returns ``None`` if nothing is available.
+    """
+    logger.info("Detecting available LLM providers")
 
-    # Option 1: Check if Ollama is running (BEST FREE OPTION)
+    # Ollama
     try:
         import requests
-        response = requests.get("http://localhost:11434/api/tags", timeout=3)
-        if response.status_code == 200:
-            print("✓ Ollama detected and running (FREE - Recommended!)")
-            print("  Using local Ollama models - No API costs!")
+        resp = requests.get("http://localhost:11434/api/tags", timeout=3)
+        if resp.status_code == 200:
+            logger.info("  Ollama detected")
             return "ollama"
-    except:
-        print("✗ Ollama not detected")
-        print("  Install from: https://ollama.ai (Recommended for FREE local LLM)")
+    except Exception:
+        logger.debug("  Ollama not reachable")
 
-    # Option 2: Hugging Face (Always available, downloads models)
+    # HuggingFace
     try:
-        import transformers
-        import torch
-        print("✓ Transformers library detected (FREE)")
-        print("  Will use Hugging Face models - No API costs!")
-        print("  (First run will download model ~1GB)")
+        import transformers, torch  # noqa: F401, WPS433
+        logger.info("  HuggingFace/Transformers detected")
         return "huggingface"
     except ImportError:
-        print("✗ Transformers not installed")
-        print("  Install with: pip install transformers torch")
+        logger.debug("  transformers/torch not installed")
 
-    # Option 3 & 4: Check for paid API keys (fallback)
-    has_openai = os.environ.get('OPENAI_API_KEY') is not None
-    has_anthropic = os.environ.get('ANTHROPIC_API_KEY') is not None
-
-    if has_openai:
-        print("✓ OpenAI API key found (PAID)")
+    # API keys
+    if os.environ.get("OPENAI_API_KEY"):
+        logger.info("  OpenAI API key found")
         return "openai"
-    elif has_anthropic:
-        print("✓ Anthropic API key found (PAID)")
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        logger.info("  Anthropic API key found")
         return "anthropic"
-
-    # No options available
-    print("\n" + "="*80)
-    print("ERROR: No LLM provider available!")
-    print("="*80)
-    print("\nTo use this system, choose one of these FREE options:\n")
-    print("OPTION 1 (RECOMMENDED): Install Ollama")
-    print("  1. Download from: https://ollama.ai")
-    print("  2. Install and run: ollama run llama3.2")
-    print("  3. Keep it running in background")
-    print()
-    print("OPTION 2: Use Hugging Face models")
-    print("  1. Install: pip install transformers torch")
-    print("  2. Run: python main.py --provider huggingface")
-    print()
-    print("OPTION 3 (PAID): Use API services")
-    print("  • Set OPENAI_API_KEY or ANTHROPIC_API_KEY environment variable")
-    print("="*80 + "\n")
 
     return None
 
 
-def run_demo():
-    """Run predefined demo cases"""
-    print("\n" + "="*80)
-    print("RUNNING DEMO CASES")
-    print("="*80 + "\n")
-
-    demo_cases = [
-        {
-            'name': 'Fungal Infection',
-            'symptoms': ['itching', 'skin_rash', 'nodal_skin_eruptions', 'dischromic_patches']
-        },
-        {
-            'name': 'Common Cold',
-            'symptoms': ['continuous_sneezing', 'chills', 'fatigue', 'cough', 'headache']
-        },
-        {
-            'name': 'Diabetes Indicators',
-            'symptoms': ['fatigue', 'weight_loss', 'excessive_hunger', 'increased_appetite', 'polyuria']
-        }
-    ]
-
-    # Setup
-    setup_knowledge_base()
-    default_provider = detect_best_provider()
-
-    if default_provider is None:
-        print("Cannot run demo without an LLM provider. Please see instructions above.")
-        return
-
-    # Initialize system
-    print("\nInitializing system...")
-    rag = DiseaseRAGSystem()
-    llm = create_llm_interface(provider=default_provider)
-    analyzer = DiseaseLLMAnalyzer(rag, llm)
-
-    # Run each demo case
-    for i, case in enumerate(demo_cases, 1):
-        print("\n" + "="*80)
-        print(f"DEMO CASE {i}: {case['name']}")
-        print("="*80)
-
-        result = analyzer.analyze_symptoms(case['symptoms'], top_k=3)
-        analyzer.display_analysis(result)
-
-        if i < len(demo_cases):
-            input("\nPress Enter to continue to next demo case...")
-
-
-def run_interactive():
-    """Run interactive mode"""
-    print("\n" + "="*80)
-    print("INTERACTIVE MODE - Disease Symptom Checker")
-    print("="*80 + "\n")
-
-    # Setup
-    setup_knowledge_base()
-    default_provider = detect_best_provider()
-
-    if default_provider is None:
-        print("Cannot run without an LLM provider. Please see instructions above.")
-        return
-
-    # Initialize system
-    print("\nInitializing system...")
-    rag = DiseaseRAGSystem()
-    llm = create_llm_interface(provider=default_provider)
-    analyzer = DiseaseLLMAnalyzer(rag, llm)
-
-    print("\n✓ System ready!\n")
-    print("Available symptoms:")
-    all_symptoms = rag.get_all_symptoms()
-    print(f"Total: {len(all_symptoms)} symptoms")
-    print("Examples:", ", ".join(all_symptoms[:10]), "...\n")
-
-    while True:
-        print("\n" + "-"*80)
-        print("Enter symptoms (comma-separated) or 'quit' to exit:")
-        print("Example: itching, skin_rash, fever")
-        print("-"*80)
-
-        user_input = input("\nSymptoms: ").strip()
-
-        if user_input.lower() in ['quit', 'exit', 'q']:
-            print("\nThank you for using Disease Symptom Checker!")
-            break
-
-        if not user_input:
-            print("Please enter at least one symptom.")
-            continue
-
-        # Parse symptoms
-        symptoms = [s.strip().replace(' ', '_') for s in user_input.split(',')]
-        symptoms = [s for s in symptoms if s]  # Remove empty strings
-
-        if not symptoms:
-            print("No valid symptoms entered.")
-            continue
-
-        # Analyze
-        try:
-            result = analyzer.analyze_symptoms(symptoms, top_k=5)
-            analyzer.display_analysis(result)
-        except Exception as e:
-            print(f"\nError during analysis: {e}")
-            print("Please try again with different symptoms.")
-
-
-def run_single_query(symptoms_str: str, provider: str = None):
-    """Run a single symptom query"""
-    # Setup
-    setup_knowledge_base()
-
-    if provider is None:
-        provider = detect_best_provider()
-        if provider is None:
-            print("Cannot run without an LLM provider. Please see instructions above.")
-            return
-
-    # Parse symptoms
-    symptoms = [s.strip().replace(' ', '_') for s in symptoms_str.split(',')]
-    symptoms = [s for s in symptoms if s]
-
-    if not symptoms:
-        print("No valid symptoms provided.")
-        return
-
-    # Initialize system
-    print("\nInitializing system...")
+def _init_system(provider: str):
+    """Create the RAG system, LLM interface, and analyser."""
     rag = DiseaseRAGSystem()
     llm = create_llm_interface(provider=provider)
-    analyzer = DiseaseLLMAnalyzer(rag, llm)
-
-    # Analyze
-    result = analyzer.analyze_symptoms(symptoms, top_k=5)
-    analyzer.display_analysis(result)
+    analyser = DiseaseLLMAnalyzer(rag, llm)
+    return rag, analyser
 
 
-def main():
-    """Main entry point"""
+def _display(result: dict) -> None:
+    """Pretty-print an analysis result to stdout."""
+    sep = "=" * 72
+    print(f"\n{sep}")
+    print("  SYMPTOM ANALYSIS REPORT")
+    print(sep)
+
+    if result["is_emergency"]:
+        print(f"\n  *** EMERGENCY: {', '.join(result['emergency_symptoms'])} ***")
+        print("  Seek immediate medical attention.")
+        print(sep)
+
+    print("\n  Reported symptoms:")
+    for s in result["symptoms"]:
+        print(f"    - {s}")
+
+    print("\n  Matching diseases:")
+    for i, d in enumerate(result["retrieved_diseases"], 1):
+        print(f"\n    {i}. {d['disease'].title()}")
+        print(f"       Confidence: {d['confidence']}%")
+        print(f"       Symptom match: {d['symptom_match']}")
+        print(f"       {d['urgency']}")
+
+    print(f"\n{sep}")
+    print("  ANALYSIS")
+    print(sep)
+    print(result["llm_analysis"])
+
+    print(f"\n{sep}")
+    print("  REFERENCES")
+    print(sep)
+    for ref in result["references"]:
+        print(f"\n  [{ref['ref_number']}] {ref['disease']}")
+        print(f"      Confidence: {ref['confidence']}%")
+        print(f"      {ref['description'][:120]}...")
+
+    print(f"\n{sep}")
+    print("  DISCLAIMER: For informational purposes only.")
+    print("  Always consult qualified healthcare professionals.")
+    print(f"{sep}\n")
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Run modes
+# ═══════════════════════════════════════════════════════════════════════════
+
+DEMO_CASES = [
+    {"name": "Fungal Infection", "symptoms": ["itching", "skin_rash", "nodal_skin_eruptions", "dischromic_patches"]},
+    {"name": "Common Cold", "symptoms": ["continuous_sneezing", "chills", "fatigue", "cough", "headache"]},
+    {"name": "Diabetes Indicators", "symptoms": ["fatigue", "weight_loss", "excessive_hunger", "increased_appetite", "polyuria"]},
+]
+
+
+def _run_demo(provider: str) -> None:
+    _, analyser = _init_system(provider)
+    for i, case in enumerate(DEMO_CASES, 1):
+        print(f"\n{'=' * 72}\n  DEMO {i}: {case['name']}\n{'=' * 72}")
+        result = analyser.analyze_symptoms(case["symptoms"], top_k=3)
+        _display(result)
+        if i < len(DEMO_CASES):
+            input("  Press Enter for the next case...")
+
+
+def _run_interactive(provider: str) -> None:
+    rag, analyser = _init_system(provider)
+    symptoms_list = rag.get_all_symptoms()
+    print(f"\nSystem ready. {len(symptoms_list)} symptoms available.")
+    print(f"Examples: {', '.join(symptoms_list[:8])}, ...\n")
+
+    while True:
+        raw = input("Symptoms (comma-separated, or 'q' to quit): ").strip()
+        if raw.lower() in ("q", "quit", "exit"):
+            print("Goodbye.")
+            break
+        parsed = [s.strip().replace(" ", "_") for s in raw.split(",") if s.strip()]
+        if not parsed:
+            print("Enter at least one symptom.")
+            continue
+        try:
+            result = analyser.analyze_symptoms(parsed, top_k=5)
+            _display(result)
+        except Exception as exc:
+            logger.exception("Analysis failed")
+            print(f"Error: {exc}")
+
+
+def _run_single(symptoms_str: str, provider: str) -> None:
+    parsed = [s.strip().replace(" ", "_") for s in symptoms_str.split(",") if s.strip()]
+    if not parsed:
+        print("No valid symptoms provided.")
+        return
+    _, analyser = _init_system(provider)
+    result = analyser.analyze_symptoms(parsed, top_k=5)
+    _display(result)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Entry point
+# ═══════════════════════════════════════════════════════════════════════════
+
+def main() -> None:
     parser = argparse.ArgumentParser(
-        description='Disease Symptom Checker - RAG + LLM System',
+        description="MediSense -- RAG + LLM symptom analysis",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  # Run demo cases
-  python main.py --demo
-
-  # Interactive mode
-  python main.py --interactive
-
-  # Single query
-  python main.py --symptoms "fever,cough,headache"
-
-  # Specify LLM provider (FREE options available!)
-  python main.py --symptoms "itching,skin_rash" --provider ollama
-  python main.py --symptoms "fever,cough" --provider huggingface
-
-FREE Options (No API keys needed):
-  ollama         - Local Ollama models (install from https://ollama.ai)
-  huggingface    - Hugging Face models (downloads automatically)
-
-PAID Options (Require API keys):
-  openai         - OpenAI GPT (set OPENAI_API_KEY)
-  anthropic      - Anthropic Claude (set ANTHROPIC_API_KEY)
-        """
+        epilog=(
+            "Examples:\n"
+            "  python main.py --demo\n"
+            "  python main.py --interactive\n"
+            '  python main.py --symptoms "fever,cough,headache"\n'
+            '  python main.py --symptoms "itching,skin_rash" --provider ollama\n'
+        ),
     )
-
+    parser.add_argument("--demo", action="store_true", help="Run demo cases")
+    parser.add_argument("--interactive", action="store_true", help="Interactive mode")
+    parser.add_argument("--symptoms", type=str, help="Comma-separated symptoms")
     parser.add_argument(
-        '--demo',
-        action='store_true',
-        help='Run predefined demo cases'
+        "--provider",
+        choices=["ollama", "huggingface", "openai", "anthropic"],
+        help="LLM provider (default: auto-detect)",
     )
-
     parser.add_argument(
-        '--interactive',
-        action='store_true',
-        help='Run in interactive mode'
+        "--verbose", "-v", action="store_true", help="Enable debug logging"
     )
-
-    parser.add_argument(
-        '--symptoms',
-        type=str,
-        help='Comma-separated list of symptoms (e.g., "fever,cough,headache")'
-    )
-
-    parser.add_argument(
-        '--provider',
-        type=str,
-        choices=['ollama', 'huggingface', 'openai', 'anthropic'],
-        help='LLM provider: ollama (FREE), huggingface (FREE), openai, anthropic (default: auto-detect)'
-    )
-
     args = parser.parse_args()
 
-    # Show header
-    print("\n" + "="*80)
-    print("DISEASE SYMPTOM CHECKER")
-    print("RAG + LLM System for Intelligent Disease Diagnosis")
-    print("="*80)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",
+        datefmt="%H:%M:%S",
+    )
 
-    # Run appropriate mode
+    _ensure_knowledge_base()
+
+    provider = args.provider or _detect_provider()
+    if provider is None:
+        print(
+            "\nNo LLM provider found.\n\n"
+            "Option 1 (recommended): Install Ollama from https://ollama.ai\n"
+            "   then run:  ollama run llama3.2\n\n"
+            "Option 2: pip install transformers torch\n\n"
+            "Option 3: Set OPENAI_API_KEY or ANTHROPIC_API_KEY\n"
+        )
+        sys.exit(1)
+
     if args.demo:
-        run_demo()
+        _run_demo(provider)
     elif args.interactive:
-        run_interactive()
+        _run_interactive(provider)
     elif args.symptoms:
-        run_single_query(args.symptoms, args.provider)
+        _run_single(args.symptoms, provider)
     else:
-        # Default: show help and run demo
         parser.print_help()
-        print("\n\nNo arguments provided. Running demo mode...\n")
-        run_demo()
+        print("\nNo mode selected. Running demo...\n")
+        _run_demo(provider)
 
 
 if __name__ == "__main__":

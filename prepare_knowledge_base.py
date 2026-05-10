@@ -1,216 +1,205 @@
 """
-Disease Knowledge Base Preparation Script
-This script loads all disease datasets and creates a structured knowledge base
-for the RAG system.
+Knowledge-base preparation pipeline.
+
+Reads raw CSV datasets (symptoms, descriptions, precautions, severity),
+cleans and merges them into a single structured JSON knowledge base
+consumed by the RAG system.
 """
 
-import pandas as pd
 import json
+import logging
 from pathlib import Path
+from typing import Any, Dict, List, Set
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+DATASET_DIR = Path("Datasets")
+OUTPUT_PATH = Path("data/disease_knowledge_base.json")
 
 
-def load_datasets():
-    """Load all disease-related datasets"""
-    print("Loading datasets...")
+# ---------------------------------------------------------------------------
+# Data loading
+# ---------------------------------------------------------------------------
 
-    # Load all datasets
-    descriptions = pd.read_csv('Datasets/symptom_Description.csv')
-    precautions = pd.read_csv('Datasets/symptom_precaution.csv')
-    severity = pd.read_csv('Datasets/Symptom-severity.csv')
-    symptoms_data = pd.read_csv('Datasets/dataset.csv')
+def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Load all CSV datasets and return (descriptions, precautions, severity, symptoms)."""
+    logger.info("Loading datasets from %s", DATASET_DIR)
+    descriptions = pd.read_csv(DATASET_DIR / "symptom_Description.csv")
+    precautions = pd.read_csv(DATASET_DIR / "symptom_precaution.csv")
+    severity = pd.read_csv(DATASET_DIR / "Symptom-severity.csv")
+    symptoms = pd.read_csv(DATASET_DIR / "dataset.csv")
+    return descriptions, precautions, severity, symptoms
 
-    return descriptions, precautions, severity, symptoms_data
 
+# ---------------------------------------------------------------------------
+# Cleaning helpers
+# ---------------------------------------------------------------------------
 
-def clean_disease_name(name):
-    """Standardize disease names"""
+def _clean_disease(name: Any) -> str | None:
     if pd.isna(name):
         return None
-    return name.strip().lower()
+    return str(name).strip().lower()
 
 
-def clean_symptom_name(symptom):
-    """Clean and standardize symptom names"""
-    if pd.isna(symptom) or symptom == '':
+def _clean_symptom(value: Any) -> str | None:
+    if pd.isna(value) or str(value).strip() == "":
         return None
-    return symptom.strip().replace('_', ' ').lower()
+    return str(value).strip().replace("_", " ").lower()
 
 
-def create_disease_symptom_map(symptoms_data):
-    """Create a mapping of diseases to their symptoms"""
-    print("Creating disease-symptom mappings...")
+# ---------------------------------------------------------------------------
+# Mapping builders
+# ---------------------------------------------------------------------------
 
-    disease_symptoms = {}
+def build_disease_symptom_map(symptoms_df: pd.DataFrame) -> Dict[str, List[str]]:
+    """Map each disease to a sorted list of its unique symptoms."""
+    logger.info("Building disease-symptom map")
+    mapping: Dict[str, Set[str]] = {}
 
-    for _, row in symptoms_data.iterrows():
-        disease = clean_disease_name(row['Disease'])
-        if not disease:
+    for _, row in symptoms_df.iterrows():
+        disease = _clean_disease(row["Disease"])
+        if disease is None:
             continue
-
-        if disease not in disease_symptoms:
-            disease_symptoms[disease] = set()
-
-        # Extract all symptoms from the row
+        if disease not in mapping:
+            mapping[disease] = set()
         for col in row.index:
-            if col.startswith('Symptom_'):
-                symptom = clean_symptom_name(row[col])
+            if col.startswith("Symptom_"):
+                symptom = _clean_symptom(row[col])
                 if symptom:
-                    disease_symptoms[disease].add(symptom)
+                    mapping[disease].add(symptom)
 
-    # Convert sets to sorted lists
-    disease_symptoms = {k: sorted(list(v)) for k, v in disease_symptoms.items()}
-
-    return disease_symptoms
+    return {k: sorted(v) for k, v in mapping.items()}
 
 
-def create_symptom_severity_map(severity):
-    """Create a mapping of symptoms to their severity weights"""
-    print("Creating symptom severity mappings...")
-
-    severity_map = {}
-    for _, row in severity.iterrows():
-        symptom = clean_symptom_name(row['Symptom'])
+def build_severity_map(severity_df: pd.DataFrame) -> Dict[str, int]:
+    """Map each symptom name to its integer severity weight."""
+    logger.info("Building symptom-severity map")
+    smap: Dict[str, int] = {}
+    for _, row in severity_df.iterrows():
+        symptom = _clean_symptom(row["Symptom"])
         if symptom:
-            severity_map[symptom] = int(row['weight'])
+            smap[symptom] = int(row["weight"])
+    return smap
 
-    return severity_map
 
+# ---------------------------------------------------------------------------
+# Knowledge-base construction
+# ---------------------------------------------------------------------------
 
-def build_knowledge_base(descriptions, precautions, disease_symptoms, severity_map):
-    """Build comprehensive knowledge base for each disease"""
-    print("Building knowledge base...")
+def build_knowledge_base(
+    descriptions: pd.DataFrame,
+    precautions: pd.DataFrame,
+    disease_symptoms: Dict[str, List[str]],
+    severity_map: Dict[str, int],
+) -> List[Dict[str, Any]]:
+    """Compile a structured knowledge base from the cleaned data."""
+    logger.info("Building knowledge base")
+    kb: List[Dict[str, Any]] = []
 
-    knowledge_base = []
-
-    for _, desc_row in descriptions.iterrows():
-        disease = clean_disease_name(desc_row['Disease'])
-        if not disease or disease not in disease_symptoms:
+    for _, row in descriptions.iterrows():
+        disease = _clean_disease(row["Disease"])
+        if disease is None or disease not in disease_symptoms:
             continue
 
-        # Get precautions for this disease
-        prec_row = precautions[precautions['Disease'].str.lower().str.strip() == disease]
-        precautions_list = []
+        # Precautions
+        prec_rows = precautions[precautions["Disease"].str.lower().str.strip() == disease]
+        prec_list: List[str] = []
+        if not prec_rows.empty:
+            for col in ("Precaution_1", "Precaution_2", "Precaution_3", "Precaution_4"):
+                val = prec_rows.iloc[0][col]
+                if pd.notna(val) and str(val).strip():
+                    prec_list.append(str(val).strip())
 
-        if not prec_row.empty:
-            for col in ['Precaution_1', 'Precaution_2', 'Precaution_3', 'Precaution_4']:
-                prec = prec_row.iloc[0][col]
-                if pd.notna(prec) and prec.strip():
-                    precautions_list.append(prec.strip())
-
-        # Get symptoms and their severities
+        # Symptoms + severity
         symptoms = disease_symptoms[disease]
-        symptom_details = []
-        total_severity = 0
+        details: List[Dict[str, Any]] = []
+        total_sev = 0
+        for sym in symptoms:
+            sev = severity_map.get(sym, 3)
+            details.append({"symptom": sym, "severity": sev})
+            total_sev += sev
 
-        for symptom in symptoms:
-            severity_score = severity_map.get(symptom, 3)  # Default severity = 3
-            symptom_details.append({
-                'symptom': symptom,
-                'severity': severity_score
-            })
-            total_severity += severity_score
+        avg_sev = total_sev / len(symptoms) if symptoms else 3.0
 
-        # Calculate average severity for disease classification
-        avg_severity = total_severity / len(symptoms) if symptoms else 3
-
-        # Classify disease urgency
-        if avg_severity >= 6 or any(s['severity'] >= 7 for s in symptom_details):
+        if avg_sev >= 6 or any(d["severity"] >= 7 for d in details):
             urgency = "URGENT - Seek immediate medical attention"
-        elif avg_severity >= 4.5:
+        elif avg_sev >= 4.5:
             urgency = "MODERATE - Consult a doctor soon"
         else:
             urgency = "MILD - Monitor symptoms and consult if persists"
 
-        # Build comprehensive disease document
-        disease_doc = {
-            'disease': disease,
-            'description': desc_row['Description'].strip(),
-            'symptoms': symptoms,
-            'symptom_details': symptom_details,
-            'avg_severity': round(avg_severity, 2),
-            'urgency': urgency,
-            'precautions': precautions_list,
-            'num_symptoms': len(symptoms)
-        }
+        description_text = str(row["Description"]).strip()
+        text_doc = (
+            f"Disease: {disease.title()}\n\n"
+            f"Description: {description_text}\n\n"
+            f"Common Symptoms:\n{', '.join(s.replace(' ', '_') for s in symptoms)}\n\n"
+            f"Severity Level: {urgency}\n\n"
+            f"Precautions:\n" + "\n".join(f"- {p}" for p in prec_list)
+        )
 
-        # Create a rich text document for embedding
-        text_document = f"""
-Disease: {disease.title()}
+        kb.append(
+            {
+                "disease": disease,
+                "description": description_text,
+                "symptoms": symptoms,
+                "symptom_details": details,
+                "avg_severity": round(avg_sev, 2),
+                "urgency": urgency,
+                "precautions": prec_list,
+                "num_symptoms": len(symptoms),
+                "text_document": text_doc.strip(),
+            }
+        )
 
-Description: {desc_row['Description'].strip()}
-
-Common Symptoms:
-{', '.join([s.replace(' ', '_') for s in symptoms])}
-
-Severity Level: {urgency}
-
-Precautions:
-{chr(10).join([f"- {p}" for p in precautions_list])}
-"""
-
-        disease_doc['text_document'] = text_document.strip()
-        knowledge_base.append(disease_doc)
-
-    return knowledge_base
+    return kb
 
 
-def save_knowledge_base(knowledge_base):
-    """Save knowledge base to JSON file"""
-    print(f"\nSaving knowledge base with {len(knowledge_base)} diseases...")
+# ---------------------------------------------------------------------------
+# Persistence & stats
+# ---------------------------------------------------------------------------
 
-    output_path = Path('data/disease_knowledge_base.json')
-    output_path.parent.mkdir(exist_ok=True)
+def save_knowledge_base(kb: List[Dict[str, Any]]) -> Path:
+    """Write the knowledge base to JSON and log summary statistics."""
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUTPUT_PATH, "w", encoding="utf-8") as fh:
+        json.dump(kb, fh, indent=2, ensure_ascii=False)
+    logger.info("Saved %d diseases to %s", len(kb), OUTPUT_PATH)
 
-    with open(output_path, 'w', encoding='utf-8') as f:
-        json.dump(knowledge_base, f, indent=2, ensure_ascii=False)
+    all_symptoms: Set[str] = set()
+    urgency_counts: Dict[str, int] = {}
+    for doc in kb:
+        all_symptoms.update(doc["symptoms"])
+        key = doc["urgency"].split(" -")[0]
+        urgency_counts[key] = urgency_counts.get(key, 0) + 1
 
-    print(f"Knowledge base saved to {output_path}")
+    logger.info("Unique symptoms: %d", len(all_symptoms))
+    for urg, cnt in sorted(urgency_counts.items()):
+        logger.info("  %s: %d diseases", urg, cnt)
 
-    # Print statistics
-    print("\n=== Knowledge Base Statistics ===")
-    print(f"Total diseases: {len(knowledge_base)}")
-
-    all_symptoms = set()
-    for doc in knowledge_base:
-        all_symptoms.update(doc['symptoms'])
-    print(f"Unique symptoms: {len(all_symptoms)}")
-
-    urgency_counts = {}
-    for doc in knowledge_base:
-        urgency = doc['urgency'].split(' -')[0]
-        urgency_counts[urgency] = urgency_counts.get(urgency, 0) + 1
-
-    print(f"\nUrgency Distribution:")
-    for urgency, count in sorted(urgency_counts.items()):
-        print(f"  {urgency}: {count} diseases")
-
-    return output_path
+    return OUTPUT_PATH
 
 
-def main():
-    """Main execution function"""
-    print("=== Disease Knowledge Base Preparation ===\n")
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
 
-    # Load datasets
-    descriptions, precautions, severity, symptoms_data = load_datasets()
+def main() -> None:
+    """Run the full preparation pipeline."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s  %(message)s")
+    logger.info("=== Knowledge Base Preparation ===")
 
-    # Create mappings
-    disease_symptoms = create_disease_symptom_map(symptoms_data)
-    severity_map = create_symptom_severity_map(severity)
+    descriptions, precautions, severity, symptoms_df = load_datasets()
+    disease_symptoms = build_disease_symptom_map(symptoms_df)
+    severity_map = build_severity_map(severity)
+    kb = build_knowledge_base(descriptions, precautions, disease_symptoms, severity_map)
+    save_knowledge_base(kb)
 
-    # Build knowledge base
-    knowledge_base = build_knowledge_base(
-        descriptions,
-        precautions,
-        disease_symptoms,
-        severity_map
-    )
-
-    # Save to file
-    output_path = save_knowledge_base(knowledge_base)
-
-    print("\n✓ Knowledge base preparation complete!")
-    print(f"\nYou can now use '{output_path}' with the RAG system.")
+    logger.info("Done. %d diseases ready.", len(kb))
 
 
 if __name__ == "__main__":
