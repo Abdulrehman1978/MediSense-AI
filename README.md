@@ -4,7 +4,14 @@
 
 # MediSense-AI
 
-**Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
+[![Live Web App](https://img.shields.io/badge/Web_App-medisense--ai.pages.dev-0F766E?style=flat-square)](https://medisense-ai.pages.dev)
+[![Agensi Skill](https://img.shields.io/badge/Agensi_Skill-MediSense_Evidence_Brief-1f6feb?style=flat-square)](https://www.agensi.io/skills/medisense-evidence-brief)
+[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
+[![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
+
+- **Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
+- **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
+- **Skill ZIP Release (`v2.0.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
 
 **Evidence-grounded medication safety, clinical trial discovery, and deterministic red-flag triage** built from a shared safety and retrieval specification across three targets:
 

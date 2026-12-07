@@ -76,6 +76,8 @@ curl -X POST http://127.0.0.1:8000/api/v1/evidence-brief \
 
 ## 3. Portable Zero-Dependency `SKILL.md` CLI
 
+Install directly from **[Agensi (`medisense-evidence-brief`)](https://www.agensi.io/skills/medisense-evidence-brief)** or download the standalone archive from the **[v2.0.0 Release](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)**.
+
 For restricted sandboxes or Agensi.io uploads where `pip install` is unavailable, `skills/medisense-evidence-brief/scripts/medisense_lite.py` uses Python 3.10+ standard library only (`urllib`, `sqlite3`, `json`, `re`):
 
 ```bash
