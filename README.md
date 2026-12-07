@@ -6,6 +6,7 @@
 
 [![Live Web App](https://img.shields.io/badge/Web_App-medisense--ai.pages.dev-0F766E?style=flat-square)](https://medisense-ai.pages.dev)
 [![Agensi Skill](https://img.shields.io/badge/Agensi_Skill-MediSense_Evidence_Brief-1f6feb?style=flat-square)](https://www.agensi.io/skills/medisense-evidence-brief)
+[![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
@@ -13,6 +14,7 @@
 
 - **Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
+- **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 - **Skill ZIP Release (`v2.0.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
 
 <p align="center">
@@ -108,6 +110,11 @@ Connect `medisense-mcp` in Claude Code, Cursor, or any MCP client (`~/.claude.js
 }
 ```
 
+#### Inspect on Glama
+Explore the MediSense MCP server listing on **[Glama (`glama.ai/mcp/servers/RohanRajesh55/MediSense-AI`)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)** before installing to:
+- Browse all 7 exposed MCP tools (`screen_red_flags`, `normalize_medication`, `lookup_drug_safety`, `find_clinical_trials`, `search_pubmed_evidence`, `verify_citations`, `build_evidence_brief`) and check the server's quality & security score.
+- Test tool calls interactively in your browser using **[MCP Inspector](https://glama.ai/mcp/inspector)**.
+
 ### 3. Documentation & Contributing
 
 - **Integration Manual (MCP, REST API, `SKILL.md` CLI, Custom Domains & Render):** [docs/INTEGRATION.md](docs/INTEGRATION.md)
@@ -146,6 +153,7 @@ cd web && npm test && npm run build
 MediSense-AI/
 ├── LICENSE                        # MIT License
 ├── pyproject.toml                 # Python package & tool config
+├── glama.json                     # Glama MCP maintainer verification
 ├── server.json                    # Official MCP Registry manifest
 ├── CONTRIBUTING.md                # Contributor & cross-runtime parity guide
 ├── render.yaml                    # Optional Render deployment for Python FastAPI
