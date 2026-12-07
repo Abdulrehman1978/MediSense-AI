@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.RohanRajesh55/medisense-ai",
   "title": "MediSense Clinical & Medication Evidence MCP",
-  "description": "Deterministic red-flag symptom triage, NLM RxNorm drug normalization, OpenFDA labels & FAERS reaction signals, ClinicalTrials.gov v2 studies, PubMed search, and citation verification.",
+  "description": "Medication safety via OpenFDA, RxNorm, ClinicalTrials & PubMed with red-flag triage & ID checks.",
   "version": "2.0.0",
   "repository": {
     "url": "https://github.com/RohanRajesh55/MediSense-AI",
