@@ -9,7 +9,8 @@
     "test": "node worker/safety.test.ts",
     "preview": "vite preview",
     "cf-typegen": "wrangler types",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:pages": "npm run build && cp dist/medisense_ai/index.js dist/client/_worker.js && node -e \"require('fs').writeFileSync('dist/client/_routes.json', JSON.stringify({version:1,include:['/api/*','/healthz','/readyz'],exclude:[]}))\" && wrangler pages deploy dist/client --project-name medisense-ai --branch main --no-bundle"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

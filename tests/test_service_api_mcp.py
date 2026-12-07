@@ -100,7 +100,11 @@ async def test_partial_connector_failure_degrades_gracefully() -> None:
         assert statuses["pubmed"]["status"] == "error"
 
 
-def test_fastapi_routes_health_security_and_validation(mock_service, tmp_path) -> None:
+def test_fastapi_routes_health_security_and_validation(
+    mock_service, tmp_path, monkeypatch
+) -> None:
+    import medisense.api as api_mod
+
     service, _, _ = mock_service
     eval_file = tmp_path / "results.json"
     eval_file.write_text(
@@ -127,10 +131,19 @@ def test_fastapi_routes_health_security_and_validation(mock_service, tmp_path) -
     assert root_resp.status_code == 200
     assert "no-cache" in root_resp.headers.get("Cache-Control", "")
     assert "MediSense" in root_resp.text
+
     if (REPO_ROOT / "web" / "dist" / "client" / "logo-mark.png").exists():
         logo_resp = client.get("/logo-mark.png")
         assert logo_resp.status_code == 200
         assert logo_resp.headers["content-type"].startswith("image/png")
+
+    # Verify API-only JSON fallback explicitly even if web/dist/client is present locally.
+    with monkeypatch.context() as ctx:
+        ctx.setattr(api_mod, "WEB_CLIENT_DIST", tmp_path / "missing-web-dist")
+        fallback_root = client.get("/")
+        assert fallback_root.status_code == 200
+        assert fallback_root.json()["service"] == "medisense-api"
+        assert "MediSense" in fallback_root.json()["name"]
     assert client.get("/api/v1/evals").json()["summary"]["total_cases"] == 31
 
     # Bounds validation returns structured 422 JSON error (never raw stack trace)

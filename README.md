@@ -4,9 +4,11 @@
 
 # MediSense-AI
 
+**Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
+
 **Evidence-grounded medication safety, clinical trial discovery, and deterministic red-flag triage** built from a shared safety and retrieval specification across three targets:
 
-1. **Clinical Web Workbench (`web/`):** Light-mode **React 19 + TypeScript + Vite + Tailwind CSS v4** app hosted on **Cloudflare Workers + Workers Static Assets**, backed by **Cloudflare D1** strictly for public FDA/NIH API caching (`api_cache`, zero server-side PHI/query storage).
+1. **Clinical Web Workbench (`web/`):** Light-mode **React 19 + TypeScript + Vite + Tailwind CSS v4** app hosted on **Cloudflare Pages + Edge Worker (`_worker.js`)**, backed by **Cloudflare D1** strictly for public FDA/NIH API caching (`api_cache`, zero server-side PHI/query storage).
 2. **Cross-IDE MCP Server (`medisense-mcp`) & FastAPI (`render.yaml`):** Python `mcp` (`MCPServer` / `FastMCP` compatible) server for Claude Code, Cursor, Codex, and Antigravity, plus a production-hardened FastAPI backend.
 3. **Zero-Dependency `SKILL.md` Bundle (`skills/medisense-evidence-brief/`):** Pure Python 3.10+ standard-library CLI + rubric/template package validated for Agensi.io and sandboxed agent environments.
 
@@ -43,11 +45,11 @@ flowchart TB
 ```
 
 ### Web Workbench Pages
-- **Home:** Clear overview, 3-step verification flow diagram, and 3 one-click clinical examples (`Ozempic + type 2 diabetes`, `Advil + stomach pain`, `Emergency red-flag test`).
-- **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal SVG reaction chart, ClinicalTrials table, expandable PubMed citations, and collapsed `Technical Source Log`.
-- **Emergency Guide:** Reference table of the 10 red-flag rules plus an interactive phrasing/negation tester.
+- **Home:** Overview, 3-step verification flow, official FDA/NIH data sources summary, FAQ accordion, and 3 one-click clinical examples (`Ozempic + type 2 diabetes`, `Advil + stomach pain`, `Emergency red-flag test`).
+- **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal reaction charts, ClinicalTrials responsive table/cards, expandable PubMed citations, and collapsed `Technical Source Log`.
+- **Emergency Guide:** Reference table/cards of the 10 red-flag rules plus an interactive phrasing/negation tester using international emergency wording (`112 / 911 / 999`).
 - **Citation Checker:** Deterministic verifier for checking drafted summaries against verified `PMID`/`NCT`/`RxCUI` IDs.
-- **Guide:** Plain-English user guide, unobtrusive developer integration snippets (MCP, REST API, CLI), and a collapsible engineering regression summary.
+- **Guide & Legal Policies:** Plain-English user guide, unobtrusive developer integration snippets (MCP, REST API, CLI), collapsible engineering regression summary, and footer-linked **Disclaimer**, **Privacy Policy**, and **Terms of Use**.
 
 ---
 
@@ -64,12 +66,13 @@ npx wrangler d1 migrations apply medisense-db --local
 npm run dev
 ```
 
-Deploy to Cloudflare Workers (bind a custom domain in Cloudflare Dashboard → *Workers & Pages → Settings → Domains & Routes* to serve on your own domain):
+Deploy updates to **Cloudflare Pages** (`https://medisense-ai.pages.dev`) or **Cloudflare Workers**:
 
 ```bash
 cd web
 npx wrangler login
-npm run deploy
+npm run deploy:pages   # builds client + _worker.js + _routes.json and deploys to Pages
+# or `npm run deploy` to deploy as a Worker with custom domain routing
 ```
 
 ### 2. Python Package, MCP Server & FastAPI

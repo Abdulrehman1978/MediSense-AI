@@ -105,8 +105,10 @@ python3 scripts/validate_skill.py \
 
 ## 4. Custom Domain & Free Hosting Options
 
-1. **Cloudflare Workers + Custom Domain (Recommended — Zero Cold Starts):**
-   - Deploy from `web/`: `npx wrangler login && npm run deploy`.
-   - To avoid exposing your personal `workers.dev` account subdomain, attach any custom domain or subdomain in **Cloudflare Dashboard → Workers & Pages → medisense-ai → Settings → Domains & Routes → Add Custom Domain** (e.g., `medisense.yourdomain.com`).
-2. **Render Free Python Host (`render.yaml`):**
-   - Deploy the Python FastAPI backend directly on Render (`https://medisense-api.onrender.com`) using `render.yaml`, and optionally set `VITE_API_BASE_URL` when building `web/`.
+1. **Cloudflare Pages + Edge Worker (`https://medisense-ai.pages.dev` — Zero Cold Starts):**
+   - Uses `web/dist/client` static assets with `_headers` CSP rules, `_routes.json` API routing (`/api/*`, `/healthz`, `/readyz`), `_worker.js` edge TypeScript backend, and Cloudflare D1 (`medisense-db`) for public FDA/NIH API caching.
+   - Deploy updates from `web/`: `npx wrangler login && npm run deploy:pages`.
+2. **Cloudflare Workers + Custom Domain (`npm run deploy`):**
+   - Deploy from `web/` using `web/wrangler.jsonc`, and attach any custom domain in **Cloudflare Dashboard → Workers & Pages → medisense-ai → Settings → Domains & Routes → Add Custom Domain**.
+3. **Render Free Python Host (`render.yaml`):**
+   - Deploy the Python FastAPI backend directly on Render using `render.yaml`, and optionally set `VITE_API_BASE_URL` when building `web/`.

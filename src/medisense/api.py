@@ -289,6 +289,7 @@ def create_app(
             return HTMLResponse(index_html.read_text(encoding="utf-8"))
         return JSONResponse(
             {
+                "name": "MediSense Clinical & Medication Evidence API",
                 "service": "medisense-api",
                 "version": __version__,
                 "docs": "/docs",
