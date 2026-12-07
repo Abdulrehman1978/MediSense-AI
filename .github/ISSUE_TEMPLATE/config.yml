@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Live Clinical & Medication Workbench
+    url: https://medisense-ai.pages.dev
+    about: Test the live OpenFDA, RxNorm, ClinicalTrials.gov, and PubMed workbench before filing an issue.
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/RohanRajesh55/MediSense-AI/discussions
+    about: Ask integration questions, suggest data sources, or discuss safety rules.

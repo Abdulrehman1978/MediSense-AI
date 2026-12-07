@@ -36,6 +36,13 @@ legacy = [
 medisense-mcp = "medisense.mcp_server:main"
 medisense-api = "medisense.api:main"
 
+[project.urls]
+Homepage = "https://medisense-ai.pages.dev"
+Repository = "https://github.com/RohanRajesh55/MediSense-AI"
+Issues = "https://github.com/RohanRajesh55/MediSense-AI/issues"
+Documentation = "https://github.com/RohanRajesh55/MediSense-AI/blob/main/docs/INTEGRATION.md"
+"Agensi Skill" = "https://www.agensi.io/skills/medisense-evidence-brief"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

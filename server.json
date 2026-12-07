@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.RohanRajesh55/medisense-ai",
+  "title": "MediSense Clinical & Medication Evidence MCP",
+  "description": "Deterministic red-flag symptom triage, NLM RxNorm drug normalization, OpenFDA labels & FAERS reaction signals, ClinicalTrials.gov v2 studies, PubMed search, and citation verification.",
+  "version": "2.0.0",
+  "repository": {
+    "url": "https://github.com/RohanRajesh55/MediSense-AI",
+    "source": "github"
+  },
+  "websiteUrl": "https://medisense-ai.pages.dev",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "medisense-ai",
+      "version": "2.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PUBMED_API_KEY",
+          "description": "Optional NCBI E-utilities API key to raise PubMed rate limit from 3 req/s to 10 req/s.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "PUBMED_EMAIL",
+          "description": "Optional contact email passed to NCBI E-utilities query parameters.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

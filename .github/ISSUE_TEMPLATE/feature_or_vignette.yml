@@ -1,0 +1,30 @@
+name: Feature or Safety Vignette Proposal
+description: Propose a new biomedical connector, UI improvement, or safety regression vignette.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Proposal Type
+      options:
+        - Red-Flag Rule / Negation Test Vignette
+        - New FDA / NIH Evidence Section
+        - Web Workbench UX / Accessibility
+        - MCP / SKILL.md Integration
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Motivation & Use Case
+      description: What clinical reference or engineering problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: parity
+    attributes:
+      label: Cross-Runtime Parity Notes
+      description: Will this change Python core, TypeScript Worker, and medisense_lite.py together?
+    validations:
+      required: false

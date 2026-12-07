@@ -1,0 +1,34 @@
+name: Bug Report
+description: Report broken API parsing, UI layout issues, or parity mismatches across Python, TypeScript, and SKILL.md.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** include personal health information (PHI) or real patient records.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected Surface
+      options:
+        - Web Workbench (Cloudflare Pages / Worker)
+        - Python Core / FastAPI / MCP Server
+        - Portable SKILL.md CLI (medisense_lite.py)
+        - Cross-Runtime Parity / CI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear summary of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps or Inputs to Reproduce
+      description: Example medication, symptom string, or CLI command.
+    validations:
+      required: false

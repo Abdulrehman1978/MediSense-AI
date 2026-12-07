@@ -6,12 +6,18 @@
 
 [![Live Web App](https://img.shields.io/badge/Web_App-medisense--ai.pages.dev-0F766E?style=flat-square)](https://medisense-ai.pages.dev)
 [![Agensi Skill](https://img.shields.io/badge/Agensi_Skill-MediSense_Evidence_Brief-1f6feb?style=flat-square)](https://www.agensi.io/skills/medisense-evidence-brief)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
+[![Good First Issues](https://img.shields.io/github/issues/RohanRajesh55/MediSense-AI/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
 - **Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Skill ZIP Release (`v2.0.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
+
+<p align="center">
+  <img src="docs/social-preview.png" alt="MediSense-AI overview card" width="760" />
+</p>
 
 **Evidence-grounded medication safety, clinical trial discovery, and deterministic red-flag triage** built from a shared safety and retrieval specification across three targets:
 
@@ -90,10 +96,24 @@ medisense-api        # http://127.0.0.1:8000 (serves built web UI + /docs + /hea
 medisense-mcp        # stdio MCP server for Claude Code, Cursor, Codex, Antigravity
 ```
 
+Connect `medisense-mcp` in Claude Code, Cursor, or any MCP client (`~/.claude.json` or `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "medisense": {
+      "command": "medisense-mcp"
+    }
+  }
+}
+```
+
 ### 3. Documentation & Contributing
 
 - **Integration Manual (MCP, REST API, `SKILL.md` CLI, Custom Domains & Render):** [docs/INTEGRATION.md](docs/INTEGRATION.md)
 - **Contributor Guide & Cross-Runtime Parity Rules:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Starter Issues (`good first issue`):** [Browse open contributor tasks](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+- **Questions & Ideas:** [GitHub Discussions](https://github.com/RohanRajesh55/MediSense-AI/discussions)
 
 ---
 
@@ -124,11 +144,13 @@ cd web && npm test && npm run build
 
 ```text
 MediSense-AI/
+├── LICENSE                        # MIT License
 ├── pyproject.toml                 # Python package & tool config
+├── server.json                    # Official MCP Registry manifest
 ├── CONTRIBUTING.md                # Contributor & cross-runtime parity guide
 ├── render.yaml                    # Optional Render deployment for Python FastAPI
-├── docs/INTEGRATION.md            # MCP, REST API, SKILL.md CLI & hosting guide
-├── .github/workflows/ci.yml       # Python + TS Worker + React + ZIP CI checks
+├── docs/                          # Integration manual & social preview banner
+├── .github/                       # CI workflow, issue forms & PR template
 ├── web/                           # React 19 + Tailwind CSS v4 + Cloudflare Worker + D1
 │   ├── wrangler.jsonc             # Workers Static Assets + D1 binding + observability
 │   ├── vite.config.ts             # Vite + @cloudflare/vite-plugin + @tailwindcss/vite
@@ -141,3 +163,5 @@ MediSense-AI/
 ├── evals/                         # 31-vignette regression & safety suite
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
+
+<!-- mcp-name: io.github.RohanRajesh55/medisense-ai -->
