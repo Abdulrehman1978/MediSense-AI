@@ -283,6 +283,7 @@ export async function normalizeDrug(
 const HTML_TAG_RE = /<[a-zA-Z/!?][^>]*>/g;
 const WHITESPACE_RE = /[\s\u00a0]+/g;
 const SPACE_BEFORE_PUNCT_RE = /\s+([,;:\)\].])/g;
+const SPACE_AFTER_OPEN_PAREN_RE = /\(\s+/g;
 
 const PARENT_HEADING_RE = /^8(?:\.0)?\s+USE\s+IN\s+SPECIFIC\s+POPULATIONS\s*:?\s*/i;
 const NUMBERED_HEADING_RE =
@@ -563,6 +564,7 @@ export function toBullets(
   cleaned = decodeHtmlEntities(cleaned);
   cleaned = cleaned.replace(WHITESPACE_RE, " ").trim();
   cleaned = cleaned.replace(SPACE_BEFORE_PUNCT_RE, "$1");
+  cleaned = cleaned.replace(SPACE_AFTER_OPEN_PAREN_RE, "(");
   cleaned = stripLeadingHeading(cleaned);
   if (!cleaned) return [];
 
@@ -620,6 +622,7 @@ export async function lookupDrugSafety(
     drug_interactions?: string[];
     contraindications?: string[];
     pregnancy?: string[];
+    pregnancy_or_breast_feeding?: string[];
     lactation?: string[];
     nursing_mothers?: string[];
     pediatric_use?: string[];
@@ -675,11 +678,18 @@ export async function lookupDrugSafety(
   const adverse = excerpt(labelRecord?.adverse_reactions, 650);
   const interactions = excerpt(labelRecord?.drug_interactions, 550);
   const contraindications = excerpt(labelRecord?.contraindications, 450);
+  const pregnancyPrimary = toBullets(labelRecord?.pregnancy);
   const lactationPrimary = toBullets(labelRecord?.lactation);
+  const nursingPrimary = toBullets(labelRecord?.nursing_mothers);
+  const pregBreastFallback = toBullets(labelRecord?.pregnancy_or_breast_feeding);
   const specialPopulations: SpecialPopulations = {
-    pregnancy: toBullets(labelRecord?.pregnancy),
+    pregnancy: pregnancyPrimary.length > 0 ? pregnancyPrimary : pregBreastFallback,
     lactation:
-      lactationPrimary.length > 0 ? lactationPrimary : toBullets(labelRecord?.nursing_mothers),
+      lactationPrimary.length > 0
+        ? lactationPrimary
+        : nursingPrimary.length > 0
+          ? nursingPrimary
+          : pregBreastFallback,
     pediatric: toBullets(labelRecord?.pediatric_use),
     geriatric: toBullets(labelRecord?.geriatric_use),
   };

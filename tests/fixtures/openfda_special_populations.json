@@ -389,5 +389,41 @@
         "Monitor renal function closely."
       ]
     }
+  },
+  {
+    "id": "otc_pregnancy_or_breast_feeding_fallback",
+    "label": {
+      "pregnancy_or_breast_feeding": [
+        "If pregnant or breast-feeding, ask a health professional before use. Avoid after 20 weeks unless directed."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "If pregnant or breast-feeding, ask a health professional before use.",
+        "Avoid after 20 weeks unless directed."
+      ],
+      "lactation": [
+        "If pregnant or breast-feeding, ask a health professional before use.",
+        "Avoid after 20 weeks unless directed."
+      ],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "space_inside_parentheses_section_ref",
+    "label": {
+      "geriatric_use": [
+        "See trial data [see Clinical Studies ( 14)]."
+      ]
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": [
+        "See trial data [see Clinical Studies (14)]."
+      ]
+    }
   }
 ]

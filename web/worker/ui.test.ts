@@ -101,12 +101,32 @@ const populatedHtml = renderToStaticMarkup(
   React.createElement(DrugSafetyPanel, { reports: [xssReport] }),
 );
 assert.ok(populatedHtml.includes("items-start"));
-assert.ok(populatedHtml.includes("Pregnancy (3)"));
+assert.ok(populatedHtml.includes("Pregnancy (2)"));
 assert.ok(populatedHtml.includes("Pediatric Use (1)"));
 assert.ok(!populatedHtml.includes("Lactation (0)"));
 assert.ok(!populatedHtml.includes("Geriatric Use (0)"));
 assert.ok(populatedHtml.includes("+2 more items on the full FDA label."));
 assert.ok(populatedHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
 assert.ok(!populatedHtml.includes("<script>"));
+
+// 5. Truncated 12-bullet + overflow notice shows (12), not (13)
+const cappedReport: FDADrugSafetyReport = {
+  ...emptyReport,
+  special_populations: {
+    pregnancy: [
+      ...Array.from({ length: 12 }, (_, i) => `Clinical point number ${i + 1}.`),
+      "+3 more items on the full FDA label.",
+    ],
+    lactation: [],
+    pediatric: [],
+    geriatric: [],
+  },
+};
+const cappedHtml = renderToStaticMarkup(
+  React.createElement(DrugSafetyPanel, { reports: [cappedReport] }),
+);
+assert.ok(cappedHtml.includes("Pregnancy (12)"));
+assert.ok(!cappedHtml.includes("Pregnancy (13)"));
+assert.ok(cappedHtml.includes("+3 more items on the full FDA label."));
 
 console.log("Frontend DrugSafetyPanel & PopulationCard XSS/empty rendering tests passed");

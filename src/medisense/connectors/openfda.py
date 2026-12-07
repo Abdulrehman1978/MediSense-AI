@@ -17,6 +17,7 @@ OPENFDA_BASE = "https://api.fda.gov/drug"
 _HTML_TAG_RE = re.compile(r"<[a-zA-Z/!?][^>]*>")
 _WHITESPACE_RE = re.compile(r"[\s\u00a0]+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:\)\].])")
+_SPACE_AFTER_OPEN_PAREN_RE = re.compile(r"\(\s+")
 
 _PARENT_HEADING_RE = re.compile(
     r"^8(?:\.0)?\s+USE\s+IN\s+SPECIFIC\s+POPULATIONS\s*:?\s*",
@@ -182,6 +183,7 @@ def _to_bullets(
     cleaned = html.unescape(cleaned)
     cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
     cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
+    cleaned = _SPACE_AFTER_OPEN_PAREN_RE.sub("(", cleaned)
     cleaned = _strip_leading_heading(cleaned)
     if not cleaned:
         return []
@@ -348,11 +350,13 @@ class OpenFDAConnector:
         adverse = _excerpt(label_record.get("adverse_reactions"), max_chars=650)
         interactions = _excerpt(label_record.get("drug_interactions"), max_chars=550)
         contraindications = _excerpt(label_record.get("contraindications"), max_chars=450)
+        preg_breast_fallback = _to_bullets(label_record.get("pregnancy_or_breast_feeding"))
         special_populations = SpecialPopulations(
-            pregnancy=_to_bullets(label_record.get("pregnancy")),
+            pregnancy=_to_bullets(label_record.get("pregnancy")) or preg_breast_fallback,
             lactation=(
                 _to_bullets(label_record.get("lactation"))
                 or _to_bullets(label_record.get("nursing_mothers"))
+                or preg_breast_fallback
             ),
             pediatric=_to_bullets(label_record.get("pediatric_use")),
             geriatric=_to_bullets(label_record.get("geriatric_use")),

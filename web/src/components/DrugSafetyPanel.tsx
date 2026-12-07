@@ -5,19 +5,32 @@ interface DrugSafetyPanelProps {
   reports: FDADrugSafetyReport[];
 }
 
+const OVERFLOW_NOTICE_RE = /^\+\d+\s+more\s+items?\s+on\s+the\s+full\s+FDA\s+label\.$/;
+
 export function PopulationCard({ label, items }: { label: string; items: string[] }) {
   if (items.length === 0) return null;
+
+  const bulletItems = items.filter((item) => !OVERFLOW_NOTICE_RE.test(item));
+  const overflowNotices = items.filter((item) => OVERFLOW_NOTICE_RE.test(item));
+  const count = bulletItems.length > 0 ? bulletItems.length : items.length;
 
   return (
     <details className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
       <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#374151] hover:text-[#0F766E]">
-        {label} ({items.length})
+        {label} ({count})
       </summary>
-      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
-        {items.map((item, i) => (
-          <li key={`${label}-${i}`}>{item}</li>
-        ))}
-      </ul>
+      {bulletItems.length > 0 && (
+        <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
+          {bulletItems.map((item, i) => (
+            <li key={`${label}-${i}`}>{item}</li>
+          ))}
+        </ul>
+      )}
+      {overflowNotices.map((notice, i) => (
+        <p key={`${label}-overflow-${i}`} className="mt-2 text-xs text-[#4B5563]">
+          {notice}
+        </p>
+      ))}
     </details>
   );
 }

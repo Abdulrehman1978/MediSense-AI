@@ -6,10 +6,10 @@ MediSense can be integrated cleanly into AI coding agents, backend services, or 
 
 ## 1. Model Context Protocol (MCP) — Claude Code, Cursor, Codex, Antigravity
 
-Install the package:
+Install the package from PyPI (or from source via `pip install -e .`):
 
 ```bash
-pip install -e .
+pip install medisense-ai
 ```
 
 Add `medisense` to your MCP client configuration (`~/.claude.json`, `.cursor/mcp.json`, or equivalent):
@@ -18,7 +18,8 @@ Add `medisense` to your MCP client configuration (`~/.claude.json`, `.cursor/mcp
 {
   "mcpServers": {
     "medisense": {
-      "command": "medisense-mcp"
+      "command": "uvx",
+      "args": ["--from", "medisense-ai", "medisense-mcp"]
     }
   }
 }

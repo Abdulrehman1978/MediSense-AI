@@ -6,6 +6,7 @@
 
 [![Live Web App](https://img.shields.io/badge/Web_App-medisense--ai.pages.dev-0F766E?style=flat-square)](https://medisense-ai.pages.dev)
 [![Agensi Skill](https://img.shields.io/badge/Agensi_Skill-MediSense_Evidence_Brief-1f6feb?style=flat-square)](https://www.agensi.io/skills/medisense-evidence-brief)
+[![PyPI](https://img.shields.io/pypi/v/medisense-ai?style=flat-square&color=0F766E)](https://pypi.org/project/medisense-ai/)
 [![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
@@ -13,6 +14,8 @@
 [![Good First Issues](https://img.shields.io/github/issues/RohanRajesh55/MediSense-AI/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
 - **Live Web Workbench:** [https://medisense-ai.pages.dev](https://medisense-ai.pages.dev)
+- **PyPI Package:** [https://pypi.org/project/medisense-ai/](https://pypi.org/project/medisense-ai/) (`pip install medisense-ai`)
+- **Official MCP Registry:** `io.github.RohanRajesh55/medisense-ai` ([server.json](server.json))
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 - **Skill ZIP Release (`v2.0.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
@@ -93,18 +96,19 @@ npm run deploy:pages   # builds client + _worker.js + _routes.json and deploys t
 ### 2. Python Package, MCP Server & FastAPI
 
 ```bash
-pip install -e ".[dev]"
-medisense-api        # http://127.0.0.1:8000 (serves built web UI + /docs + /healthz + /readyz)
-medisense-mcp        # stdio MCP server for Claude Code, Cursor, Codex, Antigravity
+pip install medisense-ai   # or `pip install -e ".[dev]"` for local development
+medisense-api              # http://127.0.0.1:8000 (serves built web UI + /docs + /healthz + /readyz)
+medisense-mcp              # stdio MCP server for Claude Code, Cursor, Codex, Antigravity
 ```
 
-Connect `medisense-mcp` in Claude Code, Cursor, or any MCP client (`~/.claude.json` or `.cursor/mcp.json`):
+Connect `medisense-mcp` in Claude Code, Cursor, or any MCP client (`~/.claude.json` or `.cursor/mcp.json`) via PyPI `uvx` or local install:
 
 ```json
 {
   "mcpServers": {
     "medisense": {
-      "command": "medisense-mcp"
+      "command": "uvx",
+      "args": ["--from", "medisense-ai", "medisense-mcp"]
     }
   }
 }
