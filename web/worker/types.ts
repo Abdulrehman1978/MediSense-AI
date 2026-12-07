@@ -1,0 +1,114 @@
+export type AcuityLevel = "EMERGENCY" | "URGENT" | "ROUTINE";
+
+export interface RedFlagMatch {
+  rule_id: string;
+  category: string;
+  severity: AcuityLevel;
+  matched_terms: string[];
+  rationale: string;
+  recommended_action: string;
+}
+
+export interface RedFlagResult {
+  acuity: AcuityLevel;
+  is_emergency: boolean;
+  matches: RedFlagMatch[];
+  immediate_guidance: string;
+  disclaimer: string;
+}
+
+export interface NormalizedDrug {
+  query: string;
+  rxcui: string | null;
+  canonical_name: string;
+  ingredient_name: string | null;
+  term_type: string | null;
+  synonyms: string[];
+  match_type: "exact" | "approximate" | "unmapped";
+}
+
+export interface AdverseReactionSignal {
+  term: string;
+  report_count: number;
+}
+
+export interface FDADrugSafetyReport {
+  query: string;
+  normalized: NormalizedDrug;
+  brand_names: string[];
+  generic_names: string[];
+  spl_id: string | null;
+  boxed_warning: string | null;
+  warnings: string[];
+  adverse_reactions_summary: string | null;
+  drug_interactions_summary: string | null;
+  contraindications_summary: string | null;
+  faers_top_reactions: AdverseReactionSignal[];
+  symptom_label_matches: string[];
+  faers_caveat: string;
+  source_urls: string[];
+  notes: string | null;
+}
+
+export interface ClinicalTrialSummary {
+  nct_id: string;
+  title: string;
+  status: string;
+  phases: string[];
+  conditions: string[];
+  interventions: string[];
+  eligibility_excerpt: string | null;
+  locations: string[];
+  url: string;
+}
+
+export interface PubMedArticle {
+  pmid: string;
+  title: string;
+  journal: string;
+  pub_date: string;
+  pub_types: string[];
+  authors: string[];
+  doi: string | null;
+  abstract?: string | null;
+  url: string;
+}
+
+export interface ToolTraceEntry {
+  tool: string;
+  endpoint: string;
+  cache_hit: boolean;
+  latency_ms: number;
+  status: "ok" | "empty" | "error";
+  detail?: string | null;
+}
+
+export interface SourceStatus {
+  source: "rxnorm_openfda" | "clinical_trials" | "pubmed";
+  status: "ok" | "empty" | "partial" | "error" | "skipped";
+  message?: string | null;
+}
+
+export interface CitationCheckResult {
+  passed: boolean;
+  verified_ids: string[];
+  unverified_ids: string[];
+  has_disclaimer: boolean;
+  issues: string[];
+}
+
+export interface EvidenceBrief {
+  query_summary: string;
+  symptoms: string[];
+  medications: string[];
+  condition: string | null;
+  red_flag_screening: RedFlagResult;
+  drug_safety_reports: FDADrugSafetyReport[];
+  clinical_trials: ClinicalTrialSummary[];
+  pubmed_articles: PubMedArticle[];
+  source_statuses: SourceStatus[];
+  verified_citation_registry: string[];
+  clinician_questions: string[];
+  tool_trace: ToolTraceEntry[];
+  disclaimer: string;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "MediSense — Clinical Evidence & Medication Safety",
+  "short_name": "MediSense",
+  "description": "Evidence-grounded medication safety, FDA label lookup, clinical trials, and PubMed reference workbench.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FA",
+  "theme_color": "#0F766E",
+  "icons": [
+    {
+      "src": "/logo-mark.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

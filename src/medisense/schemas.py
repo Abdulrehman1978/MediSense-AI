@@ -1,0 +1,153 @@
+"""Pydantic v2 data contracts for MediSense clinical evidence workflows."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+MANDATORY_DISCLAIMER = (
+    "For educational, research, and appointment-preparation purposes only. "
+    "Not medical advice, diagnosis, or treatment. Always consult a qualified "
+    "healthcare professional or pharmacist before changing medications or care."
+)
+
+FAERS_CAVEAT = (
+    "FDA Adverse Event Reporting System (FAERS) counts reflect voluntary post-market "
+    "reports and indicate association signals, not proven causation or incidence rates."
+)
+
+AcuityLevel = Literal["EMERGENCY", "URGENT", "ROUTINE"]
+
+
+class RedFlagMatch(BaseModel):
+    """A single matched deterministic clinical red-flag rule."""
+
+    rule_id: str
+    category: str
+    severity: AcuityLevel
+    matched_terms: list[str]
+    rationale: str
+    recommended_action: str
+
+
+class RedFlagResult(BaseModel):
+    """Aggregate result of deterministic emergency/urgency screening."""
+
+    acuity: AcuityLevel
+    is_emergency: bool
+    matches: list[RedFlagMatch] = Field(default_factory=list)
+    immediate_guidance: str
+    disclaimer: str = MANDATORY_DISCLAIMER
+
+
+class NormalizedDrug(BaseModel):
+    """Drug name normalized to NLM RxNorm canonical ingredient/concept."""
+
+    query: str
+    rxcui: str | None = None
+    canonical_name: str
+    ingredient_name: str | None = None
+    term_type: str | None = None
+    synonyms: list[str] = Field(default_factory=list)
+    match_type: Literal["exact", "approximate", "unmapped"] = "unmapped"
+
+
+class AdverseReactionSignal(BaseModel):
+    """Aggregated MedDRA reaction term and count from OpenFDA FAERS."""
+
+    term: str
+    report_count: int
+
+
+class FDADrugSafetyReport(BaseModel):
+    """Combined OpenFDA drug label safety excerpts and FAERS signal counts."""
+
+    query: str
+    normalized: NormalizedDrug
+    brand_names: list[str] = Field(default_factory=list)
+    generic_names: list[str] = Field(default_factory=list)
+    spl_id: str | None = None
+    boxed_warning: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    adverse_reactions_summary: str | None = None
+    drug_interactions_summary: str | None = None
+    contraindications_summary: str | None = None
+    faers_top_reactions: list[AdverseReactionSignal] = Field(default_factory=list)
+    symptom_label_matches: list[str] = Field(default_factory=list)
+    faers_caveat: str = FAERS_CAVEAT
+    source_urls: list[str] = Field(default_factory=list)
+    notes: str | None = None
+
+
+class ClinicalTrialSummary(BaseModel):
+    """Structured ClinicalTrials.gov v2 study record."""
+
+    nct_id: str
+    title: str
+    status: str
+    phases: list[str] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+    interventions: list[str] = Field(default_factory=list)
+    eligibility_excerpt: str | None = None
+    locations: list[str] = Field(default_factory=list)
+    url: str
+
+
+class PubMedArticle(BaseModel):
+    """Verified PubMed article metadata from NCBI E-utilities."""
+
+    pmid: str
+    title: str
+    journal: str
+    pub_date: str
+    pub_types: list[str] = Field(default_factory=list)
+    authors: list[str] = Field(default_factory=list)
+    doi: str | None = None
+    abstract: str | None = None
+    url: str
+
+
+class ToolTraceEntry(BaseModel):
+    """Observability record for an external connector or safety step."""
+
+    tool: str
+    endpoint: str
+    cache_hit: bool = False
+    latency_ms: float = 0.0
+    status: Literal["ok", "empty", "error"] = "ok"
+    detail: str | None = None
+
+
+class SourceStatus(BaseModel):
+    """Per-source availability summary so partial upstream failures degrade cleanly."""
+
+    source: Literal["rxnorm_openfda", "clinical_trials", "pubmed"]
+    status: Literal["ok", "empty", "partial", "error", "skipped"]
+    message: str | None = None
+
+
+class CitationCheckResult(BaseModel):
+    """Result of verifying generated IDs and mandatory disclaimers."""
+
+    passed: bool
+    verified_ids: list[str] = Field(default_factory=list)
+    unverified_ids: list[str] = Field(default_factory=list)
+    has_disclaimer: bool = False
+    issues: list[str] = Field(default_factory=list)
+
+
+class EvidenceBrief(BaseModel):
+    """Complete evidence-grounded clinical & medication-safety brief."""
+
+    query_summary: str
+    symptoms: list[str] = Field(default_factory=list)
+    medications: list[str] = Field(default_factory=list)
+    condition: str | None = None
+    red_flag_screening: RedFlagResult
+    drug_safety_reports: list[FDADrugSafetyReport] = Field(default_factory=list)
+    clinical_trials: list[ClinicalTrialSummary] = Field(default_factory=list)
+    pubmed_articles: list[PubMedArticle] = Field(default_factory=list)
+    source_statuses: list[SourceStatus] = Field(default_factory=list)
+    verified_citation_registry: list[str] = Field(default_factory=list)
+    clinician_questions: list[str] = Field(default_factory=list)
+    tool_trace: list[ToolTraceEntry] = Field(default_factory=list)
+    disclaimer: str = MANDATORY_DISCLAIMER

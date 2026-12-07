@@ -12,32 +12,38 @@ build/
 dist/
 *.egg-info/
 *.egg
+.pytest_cache/
+.ruff_cache/
 
-# Environment
+# Environment & local databases
 .env
-
-# Generated data (rebuilt at runtime)
+.env.local
+.dev.vars
+*.db
+*.sqlite
+*.sqlite3
 data/
 *.pkl
 *.bin
 
-# IDE
+# Node / Frontend / Cloudflare Workers
+web/node_modules/
+web/dist/
+web/.wrangler/
+.wrangler/
+*.tsbuildinfo
+
+# IDE & OS
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Model cache
+# Model cache & logs
 .cache/
 models/
-
-# Logs
 *.log
-
-# Misc
 .antigravityignore

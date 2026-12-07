@@ -1,0 +1,112 @@
+# MediSense Developer Integration Guide
+
+MediSense can be integrated cleanly into AI coding agents, backend services, or frontend apps without modifying the web UI.
+
+---
+
+## 1. Model Context Protocol (MCP) — Claude Code, Cursor, Codex, Antigravity
+
+Install the package:
+
+```bash
+pip install -e .
+```
+
+Add `medisense` to your MCP client configuration (`~/.claude.json`, `.cursor/mcp.json`, or equivalent):
+
+```json
+{
+  "mcpServers": {
+    "medisense": {
+      "command": "medisense-mcp"
+    }
+  }
+}
+```
+
+### Exposed MCP Tools
+
+| Tool | Purpose | Key Arguments |
+| :--- | :--- | :--- |
+| `screen_red_flags` | Deterministic negation-aware emergency triage | `symptoms: list[str]`, `context_text: str` |
+| `normalize_medication` | Brand/typo normalization via NLM RxNorm | `drug_name: str` |
+| `lookup_drug_safety` | RxNorm + OpenFDA SPL warnings & FAERS counts | `medication: str`, `symptoms?: list[str]` |
+| `find_clinical_trials` | Active recruiting studies on ClinicalTrials.gov v2 | `condition?`, `intervention?`, `recruiting_only`, `limit` |
+| `search_pubmed_evidence` | Verified PMIDs, journal metadata, and DOIs | `query: str`, `limit: int` |
+| `verify_citations` | Blocks unverified `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers | `text: str`, `verified_registry: list[str]` |
+| `build_evidence_brief` | End-to-end concurrent orchestration + registry | `symptoms?`, `medications?`, `condition?`, `context_text?` |
+
+> **Recommended Agent Loop:** Always call `screen_red_flags` (or `build_evidence_brief`) before drafting any clinical response, and pass your drafted answer through `verify_citations` against `verified_citation_registry` before returning it to the user.
+
+---
+
+## 2. JSON REST API (Cloudflare Worker or Python FastAPI)
+
+Both `web/worker/index.ts` and `src/medisense/api.py` expose identical JSON routes.
+
+### Endpoints
+
+- `GET /healthz` — Liveness probe (`{"status": "ok", "version": "2.0.0"}`)
+- `GET /readyz` — Readiness probe (verifies storage/cache availability)
+- `POST /api/v1/red-flags` — Deterministic red-flag screening
+- `POST /api/v1/evidence-brief` — Full evidence brief with `source_statuses` fault isolation
+- `POST /api/v1/verify-citations` — Draft citation & disclaimer verifier
+- `GET /api/v1/evals` — Offline regression scorecard JSON
+
+### Example Request (`POST /api/v1/evidence-brief`)
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/evidence-brief \
+  -H "Content-Type: application/json" \
+  -d '{
+    "medications": ["Ozempic"],
+    "condition": "type 2 diabetes",
+    "symptoms": ["nausea"],
+    "context_text": "Started 2 weeks ago; no chest pain."
+  }'
+```
+
+### Partial-Failure & Validation Guarantees
+
+- **Bounds:** `medications` max 10 items, `symptoms` max 25 items, `condition` max 200 chars, `context_text` max 2000 chars. Invalid requests return HTTP `422` with `{"error": {"code": "VALIDATION_ERROR", ...}}`.
+- **Rate Limiting (FastAPI):** Defaults to 30 requests/min per IP on live-query routes (`MEDISENSE_RATE_LIMIT_PER_MIN`). Returns `429` with `Retry-After`.
+- **Fault Isolation:** Each upstream API has an explicit timeout (`9.5s` Worker / `10s` Python). If one source fails, the remaining sources still return `200` with per-source status in `source_statuses`.
+
+---
+
+## 3. Portable Zero-Dependency `SKILL.md` CLI
+
+For restricted sandboxes or Agensi.io uploads where `pip install` is unavailable, `skills/medisense-evidence-brief/scripts/medisense_lite.py` uses Python 3.10+ standard library only (`urllib`, `sqlite3`, `json`, `re`):
+
+```bash
+# 1. Triage check
+python3 skills/medisense-evidence-brief/scripts/medisense_lite.py red-flags \
+  --symptoms "chest pain" --context "sweating"
+
+# 2. Combined live lookup
+python3 skills/medisense-evidence-brief/scripts/medisense_lite.py brief \
+  --medications "Advil" --symptoms "stomach pain" --condition "osteoarthritis"
+
+# 3. Verify drafted text
+python3 skills/medisense-evidence-brief/scripts/medisense_lite.py verify-citations \
+  --registry-json '["RxCUI:153010","NCT05761015","PMID:24672232"]' \
+  --text-file /tmp/draft.md
+```
+
+Build a validated Agensi `.zip` archive:
+
+```bash
+python3 scripts/validate_skill.py \
+  --skill-dir skills/medisense-evidence-brief \
+  --build-zip dist/medisense-evidence-brief.zip
+```
+
+---
+
+## 4. Custom Domain & Free Hosting Options
+
+1. **Cloudflare Workers + Custom Domain (Recommended — Zero Cold Starts):**
+   - Deploy from `web/`: `npx wrangler login && npm run deploy`.
+   - To avoid exposing your personal `workers.dev` account subdomain, attach any custom domain or subdomain in **Cloudflare Dashboard → Workers & Pages → medisense-ai → Settings → Domains & Routes → Add Custom Domain** (e.g., `medisense.yourdomain.com`).
+2. **Render Free Python Host (`render.yaml`):**
+   - Deploy the Python FastAPI backend directly on Render (`https://medisense-api.onrender.com`) using `render.yaml`, and optionally set `VITE_API_BASE_URL` when building `web/`.

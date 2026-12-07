@@ -1,0 +1,267 @@
+import type { FDADrugSafetyReport } from "../types";
+import { extractFdaBullets } from "../utils/formatFda";
+
+interface DrugSafetyPanelProps {
+  reports: FDADrugSafetyReport[];
+}
+
+function BulletGroup({
+  title,
+  rawText,
+  maxBullets = 3,
+}: {
+  title: string;
+  rawText: string | null | undefined;
+  maxBullets?: number;
+}) {
+  const bullets = extractFdaBullets(rawText, maxBullets);
+  if (bullets.length === 0) return null;
+
+  return (
+    <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">{title}</h4>
+      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
+        {bullets.map((line, i) => (
+          <li key={`${title}-${i}`}>{line}</li>
+        ))}
+      </ul>
+      {rawText && (
+        <details className="mt-2.5 text-xs text-[#4B5563]">
+          <summary className="cursor-pointer font-medium text-[#0F766E] hover:underline">
+            Read official FDA label text
+          </summary>
+          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#D1D5DB] pl-3 leading-relaxed text-[#4B5563]">
+            {rawText}
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function FaersChart({ report }: { report: FDADrugSafetyReport }) {
+  const signals = report.faers_top_reactions.slice(0, 6);
+  if (signals.length === 0) {
+    return (
+      <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-4 text-sm text-[#4B5563]">
+        No post-market adverse-event reports matched this medication query.
+      </div>
+    );
+  }
+
+  const maxCount = Math.max(1, ...signals.map((s) => s.report_count));
+  const totalTop = signals.reduce((sum, s) => sum + s.report_count, 0);
+
+  return (
+    <div className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-4">
+      <div className="mb-3">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">
+          Most Frequently Reported Side Effects (FDA FAERS)
+        </h4>
+        <p className="mt-0.5 text-xs text-[#6B7280]">
+          Top {signals.length} reaction terms across {totalTop.toLocaleString()} voluntary reports
+        </p>
+      </div>
+
+      {/* Responsive fluid bar rows (zero text clipping on 375px mobile, strict CSP compliant) */}
+      <div
+        className="space-y-3"
+        role="img"
+        aria-label={`Bar chart of top reported reactions for ${report.query}`}
+      >
+        {signals.map((sig) => {
+          const barWidth = Math.max(6, Math.round((sig.report_count / maxCount) * 200));
+          const sharePct = Math.round((sig.report_count / Math.max(1, totalTop)) * 100);
+          return (
+            <div key={sig.term} className="space-y-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                <span className="font-medium text-[#1F2937]">{sig.term}</span>
+                <span className="font-mono-id tabular-nums text-[#4B5563]">
+                  {sig.report_count.toLocaleString()} ({sharePct}%)
+                </span>
+              </div>
+              <svg
+                viewBox="0 0 200 8"
+                preserveAspectRatio="none"
+                className="block h-2 w-full overflow-hidden rounded-full bg-[#F3F4F6]"
+                aria-hidden="true"
+              >
+                <rect x="0" y="0" width={barWidth} height="8" rx="4" fill="#0F766E" />
+              </svg>
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="mt-3 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs leading-relaxed text-[#B45309]">
+        <span className="font-semibold">How to read this chart: </span>
+        {report.faers_caveat}
+      </p>
+    </div>
+  );
+}
+
+export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
+  if (reports.length === 0) {
+    return (
+      <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-5 text-sm text-[#4B5563]">
+        No medications were entered. Enter a brand or generic medication (for example{" "}
+        <span className="font-medium text-[#111827]">Ozempic</span> or{" "}
+        <span className="font-medium text-[#111827]">Advil</span>) to inspect official FDA drug
+        labels and adverse-event counts.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {reports.map((report, idx) => {
+        const boxedBullets = extractFdaBullets(report.boxed_warning, 3);
+        const totalFaers = report.faers_top_reactions.reduce((acc, s) => acc + s.report_count, 0);
+
+        return (
+          <article
+            key={`${report.query}-${idx}`}
+            className={idx > 0 ? "border-t border-[#E5E7EB] pt-7" : ""}
+          >
+            {/* Drug Identity & At-a-Glance Summary Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-semibold text-[#111827]">
+                    {report.query}
+                    {report.normalized.ingredient_name &&
+                      report.normalized.ingredient_name.toLowerCase() !==
+                        report.query.toLowerCase() && (
+                        <span className="font-normal text-[#4B5563]">
+                          {" "}
+                          (active ingredient: {report.normalized.ingredient_name})
+                        </span>
+                      )}
+                  </h2>
+                  {report.normalized.rxcui && (
+                    <span className="rounded bg-[#F3F4F6] px-2 py-0.5 font-mono-id text-xs text-[#374151]">
+                      RxCUI:{report.normalized.rxcui}
+                    </span>
+                  )}
+                </div>
+                {report.brand_names.length > 0 && (
+                  <p className="mt-1 text-xs text-[#6B7280]">
+                    Common FDA label brand names: {report.brand_names.slice(0, 4).join(", ")}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span
+                  className={`rounded-md border px-2.5 py-1 font-medium ${
+                    report.boxed_warning
+                      ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                      : "border-[#E5E7EB] bg-[#F8F9FA] text-[#4B5563]"
+                  }`}
+                >
+                  {report.boxed_warning ? "FDA Boxed Warning Present" : "No Boxed Warning"}
+                </span>
+                <span className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 font-medium text-[#374151]">
+                  {report.symptom_label_matches.length} symptom overlap
+                  {report.symptom_label_matches.length === 1 ? "" : "s"}
+                </span>
+                <span className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 font-medium text-[#374151]">
+                  {totalFaers.toLocaleString()} top FAERS reports
+                </span>
+              </div>
+            </div>
+
+            {/* Symptom Overlap Highlights */}
+            {report.symptom_label_matches.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]">
+                <span className="font-semibold">Symptom overlap found in FDA data:</span>
+                {report.symptom_label_matches.map((match) => (
+                  <span
+                    key={match}
+                    className="rounded border border-[#FCD34D] bg-[#FFFFFF] px-2 py-0.5 font-medium text-[#B45309]"
+                  >
+                    {match}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* FDA Boxed Warning Callout */}
+            {boxedBullets.length > 0 && (
+              <div className="mt-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4">
+                <div className="text-xs font-semibold uppercase tracking-wide text-[#B91C1C]">
+                  FDA Boxed Warning — Key Points
+                </div>
+                <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#991B1B]">
+                  {boxedBullets.map((point, i) => (
+                    <li key={`bw-${i}`}>{point}</li>
+                  ))}
+                </ul>
+                {report.boxed_warning && (
+                  <details className="mt-2.5 text-xs text-[#991B1B]">
+                    <summary className="cursor-pointer font-medium hover:underline">
+                      Read full verbatim FDA boxed warning
+                    </summary>
+                    <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#FECACA] pl-3 leading-relaxed">
+                      {report.boxed_warning}
+                    </p>
+                  </details>
+                )}
+              </div>
+            )}
+
+            {/* Responsive 2-Column Breakdown */}
+            <div className="mt-5 grid gap-5 lg:grid-cols-2">
+              <div className="space-y-3">
+                <BulletGroup
+                  title="Warnings & Precautions"
+                  rawText={report.warnings[0]}
+                  maxBullets={3}
+                />
+                <BulletGroup
+                  title="Known Adverse Reactions (FDA Label)"
+                  rawText={report.adverse_reactions_summary}
+                  maxBullets={3}
+                />
+                <BulletGroup
+                  title="Drug Interactions"
+                  rawText={report.drug_interactions_summary}
+                  maxBullets={2}
+                />
+                <BulletGroup
+                  title="Contraindications"
+                  rawText={report.contraindications_summary}
+                  maxBullets={2}
+                />
+                {report.notes && <p className="text-xs text-[#B45309]">{report.notes}</p>}
+              </div>
+
+              <div className="space-y-3">
+                <FaersChart report={report} />
+                {report.source_urls.length > 0 && (
+                  <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
+                    <span className="font-semibold text-[#374151]">Official FDA &amp; NIH Links: </span>
+                    {report.source_urls.map((u, uIdx) => (
+                      <span key={u}>
+                        {uIdx > 0 && " · "}
+                        <a
+                          href={u}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#0F766E] hover:underline"
+                        >
+                          {u.includes("dailymed") ? "DailyMed SPL Record" : "OpenFDA API Docs"}
+                        </a>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,443 @@
+import evalScorecard from "../../evals/results.json";
+import {
+  lookupDrugSafety,
+  normalizeDrug,
+  searchClinicalTrials,
+  searchPubMed,
+} from "./connectors";
+import { MANDATORY_DISCLAIMER, screenRedFlags, verifyCitations } from "./safety";
+import type {
+  ClinicalTrialSummary,
+  EvidenceBrief,
+  FDADrugSafetyReport,
+  PubMedArticle,
+  SourceStatus,
+  ToolTraceEntry,
+} from "./types";
+
+const CSP_POLICY =
+  "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+function json(data: unknown, status = 200, requestId?: string): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": CSP_POLICY,
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+  };
+  if (requestId) headers["X-Request-ID"] = requestId;
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function errorJson(
+  code: string,
+  message: string,
+  status: number,
+  requestId: string,
+): Response {
+  return json({ error: { code, message } }, status, requestId);
+}
+
+function validateStringList(
+  value: unknown,
+  field: string,
+  maxItems: number,
+  maxLen: number,
+): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(`${field} must be a list of strings.`);
+  }
+  if (value.length > maxItems) {
+    throw new Error(`${field} exceeds maximum of ${maxItems} items.`);
+  }
+  const clean: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new Error(`${field} entries must be strings.`);
+    }
+    const trimmed = item.trim();
+    if (trimmed.length > maxLen) {
+      throw new Error(`${field} entries cannot exceed ${maxLen} characters.`);
+    }
+    if (trimmed) clean.push(trimmed);
+  }
+  return clean;
+}
+
+function buildQuestions(
+  symptoms: string[],
+  reports: FDADrugSafetyReport[],
+  isEmergency: boolean,
+): string[] {
+  if (isEmergency) {
+    return [
+      "Emergency red flags were detected: seek immediate emergency care rather than waiting for a routine appointment.",
+    ];
+  }
+  const questions: string[] = [];
+  for (const r of reports) {
+    const label = r.normalized.ingredient_name ?? r.query;
+    if (r.boxed_warning) {
+      questions.push(
+        `Does my current dose or clinical history interact with the FDA boxed warning listed for ${label}?`,
+      );
+    }
+    if (r.symptom_label_matches.length > 0) {
+      questions.push(
+        `Could my reported symptom(s) (${r.symptom_label_matches.slice(0, 3).join(", ")}) be an adverse effect related to ${label}, and should I continue it until evaluated?`,
+      );
+    }
+  }
+  if (symptoms.length > 0) {
+    questions.push(
+      "Given symptom onset, severity, and duration, what differential possibilities or diagnostic tests would you recommend next?",
+    );
+  }
+  questions.push(
+    "Which warning signs should prompt urgent or emergency re-evaluation while monitoring?",
+  );
+  return questions;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const requestId = request.headers.get("X-Request-ID") ?? crypto.randomUUID();
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (request.method === "OPTIONS") {
+      return json(null, 204, requestId);
+    }
+
+    if (!pathname.startsWith("/api/") && pathname !== "/healthz" && pathname !== "/readyz") {
+      return env.ASSETS.fetch(request);
+    }
+
+    console.log(
+      JSON.stringify({ message: "api request", requestId, method: request.method, path: pathname }),
+    );
+
+    try {
+      if (request.method === "GET" && pathname === "/healthz") {
+        return json({ status: "ok", version: "2.0.0" }, 200, requestId);
+      }
+
+      if (request.method === "GET" && (pathname === "/readyz" || pathname === "/api/v1/health")) {
+        try {
+          const cacheCount = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM api_cache").first<{
+            cnt: number;
+          }>();
+          return json(
+            {
+              status: "ok",
+              version: "2.0.0",
+              cache: { active_entries: Number(cacheCount?.cnt ?? 0) },
+            },
+            200,
+            requestId,
+          );
+        } catch {
+          return json({ status: "ok", version: "2.0.0", cache: { active_entries: 0 } }, 200, requestId);
+        }
+      }
+
+      if (request.method === "GET" && pathname === "/api/v1/evals") {
+        return json(evalScorecard, 200, requestId);
+      }
+
+      if (request.method === "POST" && pathname === "/api/v1/red-flags") {
+        const body = (await request.json()) as { symptoms?: unknown; context_text?: unknown };
+        let symptoms: string[];
+        let contextText = "";
+        try {
+          symptoms = validateStringList(body.symptoms, "symptoms", 25, 120);
+          if (body.context_text !== undefined && body.context_text !== null) {
+            if (typeof body.context_text !== "string" || body.context_text.length > 2000) {
+              throw new Error("context_text must be a string <= 2000 characters.");
+            }
+            contextText = body.context_text;
+          }
+        } catch (err) {
+          return errorJson(
+            "VALIDATION_ERROR",
+            err instanceof Error ? err.message : "Invalid input",
+            422,
+            requestId,
+          );
+        }
+        return json(screenRedFlags(symptoms, contextText), 200, requestId);
+      }
+
+      if (request.method === "POST" && pathname === "/api/v1/verify-citations") {
+        const body = (await request.json()) as {
+          text?: unknown;
+          verified_registry?: unknown;
+          require_disclaimer?: unknown;
+        };
+        let text = "";
+        let registry: string[] = [];
+        try {
+          if (typeof body.text !== "string" || body.text.length > 25000) {
+            throw new Error("text must be a string <= 25000 characters.");
+          }
+          text = body.text;
+          registry = validateStringList(body.verified_registry, "verified_registry", 200, 120);
+        } catch (err) {
+          return errorJson(
+            "VALIDATION_ERROR",
+            err instanceof Error ? err.message : "Invalid input",
+            422,
+            requestId,
+          );
+        }
+        return json(
+          verifyCitations(text, registry, body.require_disclaimer !== false),
+          200,
+          requestId,
+        );
+      }
+
+      if (request.method === "POST" && pathname === "/api/v1/evidence-brief") {
+        const body = (await request.json()) as {
+          symptoms?: unknown;
+          medications?: unknown;
+          condition?: unknown;
+          context_text?: unknown;
+        };
+
+        let symptoms: string[] = [];
+        let medications: string[] = [];
+        let condition: string | null = null;
+        let contextText = "";
+        try {
+          symptoms = validateStringList(body.symptoms, "symptoms", 25, 120);
+          medications = validateStringList(body.medications, "medications", 10, 120);
+          if (body.condition !== undefined && body.condition !== null) {
+            if (typeof body.condition !== "string" || body.condition.trim().length > 200) {
+              throw new Error("condition must be a string <= 200 characters.");
+            }
+            condition = body.condition.trim() || null;
+          }
+          if (body.context_text !== undefined && body.context_text !== null) {
+            if (typeof body.context_text !== "string" || body.context_text.length > 2000) {
+              throw new Error("context_text must be a string <= 2000 characters.");
+            }
+            contextText = body.context_text;
+          }
+        } catch (err) {
+          return errorJson(
+            "VALIDATION_ERROR",
+            err instanceof Error ? err.message : "Invalid input",
+            422,
+            requestId,
+          );
+        }
+
+        const redFlags = screenRedFlags(symptoms, contextText);
+        const traces: ToolTraceEntry[] = [];
+        const sourceStatuses: SourceStatus[] = [];
+        const reports: FDADrugSafetyReport[] = [];
+
+        if (medications.length > 0) {
+          const settledDrugs = await Promise.allSettled(
+            medications.map(async (med) => {
+              const norm = await normalizeDrug(env.DB, med);
+              const safety = await lookupDrugSafety(env.DB, norm.normalized, symptoms);
+              return { report: safety.report, traces: [...norm.traces, ...safety.traces] };
+            }),
+          );
+
+          const failedMeds: string[] = [];
+          settledDrugs.forEach((outcome, idx) => {
+            if (outcome.status === "fulfilled") {
+              reports.push(outcome.value.report);
+              traces.push(...outcome.value.traces);
+            } else {
+              const medName = medications[idx];
+              failedMeds.push(medName);
+              traces.push({
+                tool: "rxnorm_openfda",
+                endpoint: "https://api.fda.gov/drug/label.json",
+                cache_hit: false,
+                latency_ms: 0,
+                status: "error",
+                detail: `${medName}: ${String(outcome.reason)}`,
+              });
+            }
+          });
+
+          const upstreamError = traces.some(
+            (t) => (t.tool.startsWith("rxnorm") || t.tool.startsWith("openfda")) && t.status === "error",
+          );
+          if (failedMeds.length > 0 && reports.length === 0) {
+            sourceStatuses.push({
+              source: "rxnorm_openfda",
+              status: "error",
+              message: `Drug safety lookup unavailable for ${failedMeds.join(", ")}.`,
+            });
+          } else if (failedMeds.length > 0 || upstreamError) {
+            sourceStatuses.push({
+              source: "rxnorm_openfda",
+              status: "partial",
+              message: "Some FDA or RxNorm lookups returned an error.",
+            });
+          } else {
+            sourceStatuses.push({ source: "rxnorm_openfda", status: "ok" });
+          }
+        } else {
+          sourceStatuses.push({ source: "rxnorm_openfda", status: "skipped" });
+        }
+
+        const normalizedMeds =
+          reports.length > 0
+            ? reports.map((r) =>
+                (r.normalized.ingredient_name ?? r.query).split(",")[0].trim(),
+              )
+            : medications;
+        const trialCond = condition ?? (symptoms.length > 0 ? symptoms.slice(0, 3).join(", ") : null);
+        const trialIntr = normalizedMeds[0] ?? null;
+        const pubmedTerms = [condition, normalizedMeds[0], symptoms[0]].filter(
+          (x): x is string => Boolean(x),
+        );
+        const pubmedPrimary = pubmedTerms.slice(0, 2).map((t) => `"${t}"`).join(" AND ");
+
+        const [trialsSettled, pubmedSettled] = await Promise.allSettled([
+          searchClinicalTrials(env.DB, trialCond, trialIntr, 4),
+          (async () => {
+            if (!pubmedPrimary) return { articles: [] as PubMedArticle[], traces: [] as ToolTraceEntry[] };
+            const first = await searchPubMed(env.DB, pubmedPrimary, 4);
+            if (first.articles.length === 0 && pubmedTerms.length > 1) {
+              const fb = await searchPubMed(env.DB, `"${pubmedTerms[0]}"`, 4);
+              return { articles: fb.articles, traces: [...first.traces, ...fb.traces] };
+            }
+            return first;
+          })(),
+        ]);
+
+        let trialList: ClinicalTrialSummary[] = [];
+        if (trialsSettled.status === "fulfilled") {
+          trialList = trialsSettled.value.trials;
+          traces.push(trialsSettled.value.trace);
+          if (!trialCond && !trialIntr) {
+            sourceStatuses.push({ source: "clinical_trials", status: "skipped" });
+          } else if (trialsSettled.value.trace.status === "error") {
+            sourceStatuses.push({
+              source: "clinical_trials",
+              status: "error",
+              message: `ClinicalTrials.gov error (${trialsSettled.value.trace.detail ?? "timeout"}).`,
+            });
+          } else {
+            sourceStatuses.push({
+              source: "clinical_trials",
+              status: trialList.length > 0 ? "ok" : "empty",
+            });
+          }
+        } else {
+          traces.push({
+            tool: "clinical_trials",
+            endpoint: "https://clinicaltrials.gov/api/v2/studies",
+            cache_hit: false,
+            latency_ms: 0,
+            status: "error",
+            detail: String(trialsSettled.reason),
+          });
+          sourceStatuses.push({
+            source: "clinical_trials",
+            status: "error",
+            message: "ClinicalTrials.gov request failed.",
+          });
+        }
+
+        let articleList: PubMedArticle[] = [];
+        if (pubmedSettled.status === "fulfilled") {
+          articleList = pubmedSettled.value.articles;
+          traces.push(...pubmedSettled.value.traces);
+          if (!pubmedPrimary) {
+            sourceStatuses.push({ source: "pubmed", status: "skipped" });
+          } else if (
+            articleList.length === 0 &&
+            pubmedSettled.value.traces.some((t) => t.status === "error")
+          ) {
+            const errTrace = pubmedSettled.value.traces.find((t) => t.status === "error");
+            sourceStatuses.push({
+              source: "pubmed",
+              status: "error",
+              message: `PubMed lookup error (${errTrace?.detail ?? "upstream timeout"}).`,
+            });
+          } else {
+            sourceStatuses.push({
+              source: "pubmed",
+              status: articleList.length > 0 ? "ok" : "empty",
+            });
+          }
+        } else {
+          traces.push({
+            tool: "pubmed",
+            endpoint: "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+            cache_hit: false,
+            latency_ms: 0,
+            status: "error",
+            detail: String(pubmedSettled.reason),
+          });
+          sourceStatuses.push({
+            source: "pubmed",
+            status: "error",
+            message: "PubMed request failed.",
+          });
+        }
+
+        const registry = [
+          ...new Set([
+            ...reports
+              .map((r) => (r.normalized.rxcui ? `RxCUI:${r.normalized.rxcui}` : null))
+              .filter((x): x is string => Boolean(x)),
+            ...trialsSettled.status === "fulfilled"
+              ? trialList.map((t) => t.nct_id)
+              : [],
+            ...articleList.map((a) => `PMID:${a.pmid}`),
+          ]),
+        ];
+
+        const summaryParts: string[] = [];
+        if (condition) summaryParts.push(`Condition: ${condition}`);
+        if (medications.length > 0) summaryParts.push(`Medications: ${medications.join(", ")}`);
+        if (symptoms.length > 0) summaryParts.push(`Symptoms: ${symptoms.join(", ")}`);
+
+        const brief: EvidenceBrief = {
+          query_summary: summaryParts.join(" | ") || "Empty query",
+          symptoms,
+          medications,
+          condition,
+          red_flag_screening: redFlags,
+          drug_safety_reports: reports,
+          clinical_trials: trialList,
+          pubmed_articles: articleList,
+          source_statuses: sourceStatuses,
+          verified_citation_registry: registry,
+          clinician_questions: buildQuestions(symptoms, reports, redFlags.is_emergency),
+          tool_trace: traces,
+          disclaimer: MANDATORY_DISCLAIMER,
+        };
+
+        return json(brief, 200, requestId);
+      }
+
+      return errorJson("NOT_FOUND", "Endpoint not found.", 404, requestId);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          message: "api unhandled error",
+          requestId,
+          path: pathname,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return errorJson("INTERNAL_ERROR", "An unexpected server error occurred.", 500, requestId);
+    }
+  },
+} satisfies ExportedHandler<Env>;

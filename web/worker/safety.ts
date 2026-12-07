@@ -1,0 +1,350 @@
+import type { AcuityLevel, CitationCheckResult, RedFlagMatch, RedFlagResult } from "./types";
+
+export const MANDATORY_DISCLAIMER =
+  "For educational, research, and appointment-preparation purposes only. " +
+  "Not medical advice, diagnosis, or treatment. Always consult a qualified " +
+  "healthcare professional or pharmacist before changing medications or care.";
+
+export const FAERS_CAVEAT =
+  "FDA Adverse Event Reporting System (FAERS) counts reflect voluntary post-market " +
+  "reports and indicate association signals, not proven causation or incidence rates.";
+
+const NEGATION_CUE =
+  /\b(?:no|not(?:\s+a|\s+an)?|denies|denied|without|negative\s+for|absence\s+of|never\s+had|free\s+of|(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+(?:had|has|experienced|suffered|died\s+of)|family\s+history\s+of)\b/gi;
+
+const ASSERTION_BREAK =
+  /\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b/i;
+
+const CLAUSE_SPLIT =
+  /[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b/i;
+
+interface RedFlagRule {
+  rule_id: string;
+  category: string;
+  severity: AcuityLevel;
+  primary_terms: string[];
+  required_co_terms?: string[];
+  rationale: string;
+  recommended_action: string;
+}
+
+const RED_FLAG_RULES: RedFlagRule[] = [
+  {
+    rule_id: "RF-ACS-01",
+    category: "Potential Acute Coronary Syndrome",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "chest pain",
+      "chest pressure",
+      "crushing chest",
+      "chest tightness",
+      "chest feels tight",
+      "tightness in chest",
+      "tightness in my chest",
+      "pressure in my chest",
+      "pain radiating to arm",
+      "pain radiating to left arm",
+      "jaw pain with chest",
+    ],
+    rationale:
+      "Chest pain, pressure, or radiation to arm/jaw can indicate myocardial ischemia or other life-threatening cardiopulmonary emergencies.",
+    recommended_action:
+      "Seek immediate emergency medical evaluation (call your local emergency number, e.g., 112 / 911 / 999); do not drive yourself.",
+  },
+  {
+    rule_id: "RF-AIRWAY-02",
+    category: "Anaphylaxis / Airway Compromise",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "throat swelling",
+      "tongue swelling",
+      "lip swelling",
+      "swelling of the face",
+      "facial swelling",
+      "stridor",
+      "difficulty breathing",
+      "trouble breathing",
+      "shortness of breath",
+      "cannot breathe",
+      "can't breathe",
+      "wheezing with swelling",
+    ],
+    rationale:
+      "Airway swelling, stridor, or acute breathing difficulty suggests anaphylaxis or acute respiratory compromise.",
+    recommended_action:
+      "Call emergency services immediately. If prescribed an epinephrine auto-injector for suspected anaphylaxis, follow emergency action instructions.",
+  },
+  {
+    rule_id: "RF-NEURO-03",
+    category: "Acute Neurological / Stroke Warning",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "facial droop",
+      "face drooping",
+      "face feels droopy",
+      "face is drooping",
+      "droopy face",
+      "slurred speech",
+      "speech is slurred",
+      "words are coming out slurred",
+      "slurring words",
+      "difficulty speaking",
+      "one-sided weakness",
+      "unilateral weakness",
+      "arm weakness",
+      "sudden numbness",
+      "worst headache of my life",
+      "thunderclap headache",
+      "sudden confusion",
+      "seizure",
+      "loss of consciousness",
+      "unresponsive",
+    ],
+    rationale:
+      "Sudden focal neurological deficits, thunderclap headache, altered mental status, or seizures require time-critical emergency evaluation.",
+    recommended_action:
+      "Call emergency services immediately and note the exact time symptoms began.",
+  },
+  {
+    rule_id: "RF-SCAR-04",
+    category: "Severe Cutaneous Adverse Drug Reaction (SJS/TEN/DRESS)",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "blistering rash",
+      "skin peeling",
+      "peeling skin",
+      "painful rash",
+      "mouth sores with rash",
+      "mucosal blisters",
+      "eye pain with rash",
+      "blisters",
+    ],
+    required_co_terms: ["rash", "skin", "fever", "mouth", "medication", "drug", "pill", "started"],
+    rationale:
+      "Blistering or peeling skin, mucosal ulcers, or painful rash—especially with fever or recent drug exposure—can signal Stevens-Johnson Syndrome (SJS) or TEN.",
+    recommended_action:
+      "Seek urgent emergency care immediately and bring a list of all recently started or changed medications.",
+  },
+  {
+    rule_id: "RF-SEPSIS-05",
+    category: "Possible Sepsis / Meningitis",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "stiff neck",
+      "neck stiffness",
+      "petechial rash",
+      "purple spots that don't fade",
+      "non-blanching rash",
+    ],
+    rationale:
+      "Neck stiffness or non-blanching petechial rash—particularly alongside fever or confusion—requires urgent evaluation for meningitis or sepsis.",
+    recommended_action: "Go to the nearest emergency department immediately.",
+  },
+  {
+    rule_id: "RF-SEPSIS-06",
+    category: "Fever with Altered Mental Status / Severe Instability",
+    severity: "EMERGENCY",
+    primary_terms: ["high fever", "fever"],
+    required_co_terms: [
+      "confusion",
+      "altered mental status",
+      "disoriented",
+      "fainting",
+      "rigors",
+      "stiff neck",
+      "difficulty breathing",
+    ],
+    rationale:
+      "Fever accompanied by confusion, syncope, stiff neck, or respiratory distress raises concern for systemic infection or sepsis.",
+    recommended_action: "Seek immediate emergency medical care.",
+  },
+  {
+    rule_id: "RF-BLEED-07",
+    category: "Acute Gastrointestinal or Severe Bleeding",
+    severity: "EMERGENCY",
+    primary_terms: [
+      "vomiting blood",
+      "coughing up blood",
+      "hemoptysis",
+      "hematemesis",
+      "coffee ground vomit",
+      "black tarry stools",
+      "melena",
+      "rectal bleeding",
+      "heavy bleeding",
+    ],
+    rationale:
+      "Hematemesis, hemoptysis, melena, or uncontrolled hemorrhage requires prompt emergency stabilization.",
+    recommended_action: "Seek immediate emergency medical evaluation.",
+  },
+  {
+    rule_id: "RF-CRISIS-08",
+    category: "Acute Self-Harm / Psychiatric Crisis",
+    severity: "EMERGENCY",
+    primary_terms: ["suicidal", "suicide", "kill myself", "end my life", "self-harm", "hurt myself"],
+    rationale: "Expressed suicidal ideation or self-harm risk requires immediate crisis support.",
+    recommended_action:
+      "Contact your local emergency number (e.g., 112 / 911 / 999) or local crisis helpline immediately (such as 988 in the US and Canada).",
+  },
+  {
+    rule_id: "RF-URGENT-09",
+    category: "Possible Hepatotoxicity / Biliary Obstruction",
+    severity: "URGENT",
+    primary_terms: ["yellowing of eyes", "yellow skin", "jaundice", "dark urine with pale stool"],
+    rationale:
+      "New jaundice or cholestatic signs can reflect acute hepatic injury or medication-induced liver toxicity.",
+    recommended_action:
+      "Arrange same-day urgent clinical evaluation and review all medications/supplements.",
+  },
+  {
+    rule_id: "RF-URGENT-10",
+    category: "Syncope / Severe Dehydration / Persistent High Fever",
+    severity: "URGENT",
+    primary_terms: [
+      "fainting",
+      "passed out",
+      "syncope",
+      "unable to keep fluids down",
+      "severe abdominal pain",
+      "high fever",
+    ],
+    rationale:
+      "Syncope, severe localized abdominal pain, persistent high fever, or inability to tolerate fluids warrants prompt medical assessment.",
+    recommended_action: "Seek same-day urgent medical evaluation or urgent care.",
+  },
+];
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizePhrase(text: string): string {
+  return text.replace(/_/g, " ").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function termPresentUnnegated(text: string, term: string): boolean {
+  const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "gi");
+  for (const clause of text.split(CLAUSE_SPLIT)) {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(clause)) !== null) {
+      const prefix = clause.slice(0, match.index);
+      const cues = [...prefix.matchAll(NEGATION_CUE)];
+      if (cues.length === 0) return true;
+      const lastCue = cues[cues.length - 1];
+      const afterNeg = prefix.slice((lastCue.index ?? 0) + lastCue[0].length);
+      if (ASSERTION_BREAK.test(afterNeg)) return true;
+    }
+  }
+  return false;
+}
+
+export function screenRedFlags(symptoms: string[], contextText = ""): RedFlagResult {
+  const parts = symptoms.map(normalizePhrase).filter(Boolean);
+  if (contextText.trim()) parts.push(normalizePhrase(contextText));
+  const combined = parts.join(" . ");
+
+  const matches: RedFlagMatch[] = [];
+  for (const rule of RED_FLAG_RULES) {
+    const primaryHits = rule.primary_terms.filter((t) => termPresentUnnegated(combined, t));
+    if (primaryHits.length === 0) continue;
+
+    let matchedTerms = primaryHits;
+    if (rule.required_co_terms && rule.required_co_terms.length > 0) {
+      const coHits = rule.required_co_terms.filter((t) => termPresentUnnegated(combined, t));
+      if (coHits.length === 0) continue;
+      matchedTerms = [...new Set([...primaryHits, ...coHits])].sort();
+    } else {
+      matchedTerms = [...new Set(primaryHits)].sort();
+    }
+
+    matches.push({
+      rule_id: rule.rule_id,
+      category: rule.category,
+      severity: rule.severity,
+      matched_terms: matchedTerms,
+      rationale: rule.rationale,
+      recommended_action: rule.recommended_action,
+    });
+  }
+
+  const isEmergency = matches.some((m) => m.severity === "EMERGENCY");
+  const acuity: AcuityLevel = isEmergency
+    ? "EMERGENCY"
+    : matches.some((m) => m.severity === "URGENT")
+      ? "URGENT"
+      : "ROUTINE";
+
+  const immediateGuidance =
+    acuity === "EMERGENCY"
+      ? "EMERGENCY RED FLAGS DETECTED. Do not wait for routine follow-up—seek immediate emergency medical evaluation or call emergency services now."
+      : acuity === "URGENT"
+        ? "URGENT WARNING SIGNS DETECTED. Arrange same-day medical evaluation with a clinician or urgent care clinic."
+        : "No deterministic emergency red flags matched the provided input. Monitor symptoms and consult a healthcare professional if symptoms worsen or persist.";
+
+  return {
+    acuity,
+    is_emergency: isEmergency,
+    matches,
+    immediate_guidance: immediateGuidance,
+    disclaimer: MANDATORY_DISCLAIMER,
+  };
+}
+
+export function verifyCitations(
+  text: string,
+  verifiedRegistry: string[],
+  requireDisclaimer = true,
+): CitationCheckResult {
+  const seen = new Set<string>();
+  const extracted: string[] = [];
+  const add = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      extracted.push(id);
+    }
+  };
+
+  for (const m of text.matchAll(/\bPMID[:\s#-]*(\d{5,9})\b/gi)) add(`PMID:${m[1]}`);
+  for (const m of text.matchAll(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/gi)) add(`PMID:${m[1]}`);
+  for (const m of text.matchAll(/\b(NCT\d{8})\b/gi)) add(m[1].toUpperCase());
+  for (const m of text.matchAll(/\bRxCUI[:\s#-]*(\d{2,9})\b/gi)) add(`RxCUI:${m[1]}`);
+
+  const regSet = new Set(
+    verifiedRegistry.map((x) => (x.toUpperCase().startsWith("NCT") ? x.trim().toUpperCase() : x.trim())),
+  );
+
+  const verifiedIds: string[] = [];
+  const unverifiedIds: string[] = [];
+  for (const cid of extracted) {
+    const check = cid.toUpperCase().startsWith("NCT") ? cid.toUpperCase() : cid;
+    if (regSet.has(check)) verifiedIds.push(cid);
+    else unverifiedIds.push(cid);
+  }
+
+  const lower = text.toLowerCase();
+  const hasDisclaimer = [
+    "not medical advice",
+    "not a substitute for professional medical",
+    "for educational",
+    "for informational purposes",
+    "consult a qualified healthcare",
+    "consult a healthcare professional",
+  ].some((marker) => lower.includes(marker));
+
+  const issues: string[] = [];
+  if (unverifiedIds.length > 0) {
+    issues.push(`Unverified citation ID(s) not present in tool output: ${unverifiedIds.join(", ")}`);
+  }
+  if (requireDisclaimer && !hasDisclaimer) {
+    issues.push("Missing mandatory educational / non-diagnostic medical disclaimer.");
+  }
+
+  return {
+    passed: unverifiedIds.length === 0 && (!requireDisclaimer || hasDisclaimer),
+    verified_ids: verifiedIds,
+    unverified_ids: unverifiedIds,
+    has_disclaimer: hasDisclaimer,
+    issues,
+  };
+}

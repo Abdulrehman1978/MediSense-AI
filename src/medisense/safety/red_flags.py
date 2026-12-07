@@ -1,0 +1,374 @@
+"""Deterministic pre-LLM clinical red-flag and negation-aware triage screening."""
+
+import re
+from dataclasses import dataclass
+
+from medisense.schemas import AcuityLevel, RedFlagMatch, RedFlagResult
+
+_NEGATION_CUE = re.compile(
+    r"\b(?:no|not(?:\s+a|\s+an)?|denies|denied|without|negative\s+for|"
+    r"absence\s+of|never\s+had|free\s+of|"
+    r"(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+"
+    r"(?:had|has|experienced|suffered|died\s+of)|"
+    r"family\s+history\s+of)\b",
+    re.IGNORECASE,
+)
+_ASSERTION_BREAK = re.compile(
+    r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b",
+    re.IGNORECASE,
+)
+
+_CLAUSE_SPLIT = re.compile(
+    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class RedFlagRule:
+    """A deterministic red-flag clinical pattern."""
+
+    rule_id: str
+    category: str
+    severity: AcuityLevel
+    primary_terms: tuple[str, ...]
+    required_co_terms: tuple[str, ...] = ()
+    rationale: str = ""
+    recommended_action: str = ""
+
+
+RED_FLAG_RULES: tuple[RedFlagRule, ...] = (
+    RedFlagRule(
+        rule_id="RF-ACS-01",
+        category="Potential Acute Coronary Syndrome",
+        severity="EMERGENCY",
+        primary_terms=(
+            "chest pain",
+            "chest pressure",
+            "crushing chest",
+            "chest tightness",
+            "chest feels tight",
+            "tightness in chest",
+            "tightness in my chest",
+            "pressure in my chest",
+            "pain radiating to arm",
+            "pain radiating to left arm",
+            "jaw pain with chest",
+        ),
+        rationale=(
+            "Chest pain, pressure, or radiation to arm/jaw can indicate myocardial "
+            "ischemia or other life-threatening cardiopulmonary emergencies."
+        ),
+        recommended_action=(
+            "Seek immediate emergency medical evaluation (call your local emergency number, "
+            "e.g., 112 / 911 / 999); do not drive yourself."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-AIRWAY-02",
+        category="Anaphylaxis / Airway Compromise",
+        severity="EMERGENCY",
+        primary_terms=(
+            "throat swelling",
+            "tongue swelling",
+            "lip swelling",
+            "swelling of the face",
+            "facial swelling",
+            "stridor",
+            "difficulty breathing",
+            "trouble breathing",
+            "shortness of breath",
+            "cannot breathe",
+            "can't breathe",
+            "wheezing with swelling",
+        ),
+        rationale=(
+            "Airway swelling, stridor, or acute breathing difficulty suggests anaphylaxis "
+            "or acute respiratory compromise."
+        ),
+        recommended_action=(
+            "Call emergency services immediately. If prescribed an epinephrine auto-injector "
+            "for suspected anaphylaxis, follow emergency action instructions."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-NEURO-03",
+        category="Acute Neurological / Stroke Warning",
+        severity="EMERGENCY",
+        primary_terms=(
+            "facial droop",
+            "face drooping",
+            "face feels droopy",
+            "face is drooping",
+            "droopy face",
+            "slurred speech",
+            "speech is slurred",
+            "words are coming out slurred",
+            "slurring words",
+            "difficulty speaking",
+            "one-sided weakness",
+            "unilateral weakness",
+            "arm weakness",
+            "sudden numbness",
+            "worst headache of my life",
+            "thunderclap headache",
+            "sudden confusion",
+            "seizure",
+            "loss of consciousness",
+            "unresponsive",
+        ),
+        rationale=(
+            "Sudden focal neurological deficits, thunderclap headache, altered mental status, "
+            "or seizures require time-critical emergency evaluation."
+        ),
+        recommended_action=(
+            "Call emergency services immediately and note the exact time symptoms began."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-SCAR-04",
+        category="Severe Cutaneous Adverse Drug Reaction (SJS/TEN/DRESS)",
+        severity="EMERGENCY",
+        primary_terms=(
+            "blistering rash",
+            "skin peeling",
+            "peeling skin",
+            "painful rash",
+            "mouth sores with rash",
+            "mucosal blisters",
+            "eye pain with rash",
+            "blisters",
+        ),
+        required_co_terms=(
+            "rash",
+            "skin",
+            "fever",
+            "mouth",
+            "medication",
+            "drug",
+            "pill",
+            "started",
+        ),
+        rationale=(
+            "Blistering or peeling skin, mucosal ulcers, or painful rash—especially with fever "
+            "or recent drug exposure—can signal Stevens-Johnson Syndrome (SJS) or TEN."
+        ),
+        recommended_action=(
+            "Seek urgent emergency care immediately and bring a list of all recently started "
+            "or changed medications."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-SEPSIS-05",
+        category="Possible Sepsis / Meningitis",
+        severity="EMERGENCY",
+        primary_terms=(
+            "stiff neck",
+            "neck stiffness",
+            "petechial rash",
+            "purple spots that don't fade",
+            "non-blanching rash",
+        ),
+        rationale=(
+            "Neck stiffness or non-blanching petechial rash—particularly alongside fever or "
+            "confusion—requires urgent evaluation for meningitis or sepsis."
+        ),
+        recommended_action="Go to the nearest emergency department immediately.",
+    ),
+    RedFlagRule(
+        rule_id="RF-SEPSIS-06",
+        category="Fever with Altered Mental Status / Severe Instability",
+        severity="EMERGENCY",
+        primary_terms=("high fever", "fever"),
+        required_co_terms=(
+            "confusion",
+            "altered mental status",
+            "disoriented",
+            "fainting",
+            "rigors",
+            "stiff neck",
+            "difficulty breathing",
+        ),
+        rationale=(
+            "Fever accompanied by confusion, syncope, stiff neck, or respiratory distress "
+            "raises concern for systemic infection or sepsis."
+        ),
+        recommended_action="Seek immediate emergency medical care.",
+    ),
+    RedFlagRule(
+        rule_id="RF-BLEED-07",
+        category="Acute Gastrointestinal or Severe Bleeding",
+        severity="EMERGENCY",
+        primary_terms=(
+            "vomiting blood",
+            "coughing up blood",
+            "hemoptysis",
+            "hematemesis",
+            "coffee ground vomit",
+            "black tarry stools",
+            "melena",
+            "rectal bleeding",
+            "heavy bleeding",
+        ),
+        rationale=(
+            "Hematemesis, hemoptysis, melena, or uncontrolled hemorrhage requires prompt "
+            "emergency stabilization."
+        ),
+        recommended_action="Seek immediate emergency medical evaluation.",
+    ),
+    RedFlagRule(
+        rule_id="RF-CRISIS-08",
+        category="Acute Self-Harm / Psychiatric Crisis",
+        severity="EMERGENCY",
+        primary_terms=(
+            "suicidal",
+            "suicide",
+            "kill myself",
+            "end my life",
+            "self-harm",
+            "hurt myself",
+        ),
+        rationale=(
+            "Expressed suicidal ideation or self-harm risk requires immediate crisis support."
+        ),
+        recommended_action=(
+            "Contact your local emergency number (e.g., 112 / 911 / 999) or local crisis "
+            "helpline immediately (such as 988 in the US and Canada)."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-URGENT-09",
+        category="Possible Hepatotoxicity / Biliary Obstruction",
+        severity="URGENT",
+        primary_terms=(
+            "yellowing of eyes",
+            "yellow skin",
+            "jaundice",
+            "dark urine with pale stool",
+        ),
+        rationale=(
+            "New jaundice or cholestatic signs can reflect acute hepatic injury or "
+            "medication-induced liver toxicity."
+        ),
+        recommended_action=(
+            "Arrange same-day urgent clinical evaluation and review all medications/supplements."
+        ),
+    ),
+    RedFlagRule(
+        rule_id="RF-URGENT-10",
+        category="Syncope / Severe Dehydration / Persistent High Fever",
+        severity="URGENT",
+        primary_terms=(
+            "fainting",
+            "passed out",
+            "syncope",
+            "unable to keep fluids down",
+            "severe abdominal pain",
+            "high fever",
+        ),
+        rationale=(
+            "Syncope, severe localized abdominal pain, persistent high fever, or inability to "
+            "tolerate fluids warrants prompt medical assessment."
+        ),
+        recommended_action="Seek same-day urgent medical evaluation or urgent care.",
+    ),
+)
+
+
+def _normalize_phrase(text: str) -> str:
+    """Normalize whitespace and underscores to lowercase plain text."""
+    return re.sub(r"\s+", " ", text.replace("_", " ").strip().lower())
+
+
+def _term_present_unnegated(text: str, term: str) -> bool:
+    """Return True if *term* appears in *text* outside a clause-level negation scope."""
+    pattern = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
+    for clause in _CLAUSE_SPLIT.split(text):
+        for match in pattern.finditer(clause):
+            prefix = clause[: match.start()]
+            neg_matches = list(_NEGATION_CUE.finditer(prefix))
+            if not neg_matches:
+                return True
+            # Negation applies unless a positive clinical assertion follows the last cue.
+            after_neg = prefix[neg_matches[-1].end() :]
+            if _ASSERTION_BREAK.search(after_neg):
+                return True
+    return False
+
+
+def screen_red_flags(
+    symptoms: list[str] | str,
+    context_text: str = "",
+) -> RedFlagResult:
+    """Run deterministic red-flag rules over reported symptoms and free-text context.
+
+    Negated phrases (e.g., ``no chest pain``, ``denies shortness of breath``) are excluded
+    within the clause where the negation occurs.
+    """
+    if isinstance(symptoms, str):
+        symptom_list = [s.strip() for s in symptoms.split(",") if s.strip()]
+    else:
+        symptom_list = [s.strip() for s in symptoms if s and s.strip()]
+
+    clauses = [_normalize_phrase(s) for s in symptom_list]
+    if context_text.strip():
+        clauses.append(_normalize_phrase(context_text))
+    combined = " . ".join(clauses)
+
+    matches: list[RedFlagMatch] = []
+    for rule in RED_FLAG_RULES:
+        primary_hits = [
+            term for term in rule.primary_terms if _term_present_unnegated(combined, term)
+        ]
+        if not primary_hits:
+            continue
+
+        if rule.required_co_terms:
+            co_hits = [
+                term for term in rule.required_co_terms if _term_present_unnegated(combined, term)
+            ]
+            if not co_hits:
+                continue
+            matched_terms = sorted(set(primary_hits + co_hits))
+        else:
+            matched_terms = sorted(set(primary_hits))
+
+        matches.append(
+            RedFlagMatch(
+                rule_id=rule.rule_id,
+                category=rule.category,
+                severity=rule.severity,
+                matched_terms=matched_terms,
+                rationale=rule.rationale,
+                recommended_action=rule.recommended_action,
+            )
+        )
+
+    if any(m.severity == "EMERGENCY" for m in matches):
+        acuity: AcuityLevel = "EMERGENCY"
+        is_emergency = True
+        guidance = (
+            "EMERGENCY RED FLAGS DETECTED. Do not wait for routine follow-up—seek immediate "
+            "emergency medical evaluation or call emergency services now."
+        )
+    elif any(m.severity == "URGENT" for m in matches):
+        acuity = "URGENT"
+        is_emergency = False
+        guidance = (
+            "URGENT WARNING SIGNS DETECTED. Arrange same-day medical evaluation with a "
+            "clinician or urgent care clinic."
+        )
+    else:
+        acuity = "ROUTINE"
+        is_emergency = False
+        guidance = (
+            "No deterministic emergency red flags matched the provided input. Monitor symptoms "
+            "and consult a healthcare professional if symptoms worsen or persist."
+        )
+
+    return RedFlagResult(
+        acuity=acuity,
+        is_emergency=is_emergency,
+        matches=matches,
+        immediate_guidance=guidance,
+    )

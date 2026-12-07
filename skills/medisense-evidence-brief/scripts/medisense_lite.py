@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+"""Zero-dependency Python 3.10+ stdlib CLI for portable SKILL.md agent sandboxes.
+
+Implements deterministic red-flag screening, citation verification, SQLite TTL
+caching, and live RxNorm / OpenFDA / ClinicalTrials.gov v2 / PubMed queries
+without requiring any third-party packages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+USER_AGENT = "MediSense-Lite/2.0 (+https://github.com/RohanRajesh55/MediSense-AI)"
+MANDATORY_DISCLAIMER = (
+    "For educational, research, and appointment-preparation purposes only. "
+    "Not medical advice, diagnosis, or treatment. Always consult a qualified "
+    "healthcare professional or pharmacist before changing medications or care."
+)
+FAERS_CAVEAT = (
+    "FDA Adverse Event Reporting System (FAERS) counts reflect voluntary post-market "
+    "reports and indicate association signals, not proven causation or incidence rates."
+)
+
+_NEGATION_CUE = re.compile(
+    r"\b(?:no|not(?:\s+a|\s+an)?|denies|denied|without|negative\s+for|"
+    r"absence\s+of|never\s+had|free\s+of|"
+    r"(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+"
+    r"(?:had|has|experienced|suffered|died\s+of)|"
+    r"family\s+history\s+of)\b",
+    re.IGNORECASE,
+)
+_ASSERTION_BREAK = re.compile(
+    r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_SPLIT = re.compile(
+    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b",
+    re.IGNORECASE,
+)
+
+RED_FLAG_RULES: list[dict[str, Any]] = [
+    {
+        "rule_id": "RF-ACS-01",
+        "category": "Potential Acute Coronary Syndrome",
+        "severity": "EMERGENCY",
+        "primary": (
+            "chest pain",
+            "chest pressure",
+            "crushing chest",
+            "chest tightness",
+            "chest feels tight",
+            "tightness in chest",
+            "tightness in my chest",
+            "pressure in my chest",
+            "pain radiating to arm",
+            "pain radiating to left arm",
+        ),
+        "co": (),
+        "action": (
+            "Seek immediate emergency medical evaluation "
+            "(call your local emergency number, e.g., 112 / 911 / 999)."
+        ),
+    },
+    {
+        "rule_id": "RF-AIRWAY-02",
+        "category": "Anaphylaxis / Airway Compromise",
+        "severity": "EMERGENCY",
+        "primary": (
+            "throat swelling",
+            "tongue swelling",
+            "lip swelling",
+            "facial swelling",
+            "swelling of the face",
+            "stridor",
+            "difficulty breathing",
+            "trouble breathing",
+            "shortness of breath",
+            "cannot breathe",
+            "can't breathe",
+        ),
+        "co": (),
+        "action": (
+            "Call emergency services immediately for suspected anaphylaxis "
+            "or airway compromise."
+        ),
+    },
+    {
+        "rule_id": "RF-NEURO-03",
+        "category": "Acute Neurological / Stroke Warning",
+        "severity": "EMERGENCY",
+        "primary": (
+            "facial droop",
+            "face drooping",
+            "face feels droopy",
+            "face is drooping",
+            "droopy face",
+            "slurred speech",
+            "speech is slurred",
+            "words are coming out slurred",
+            "slurring words",
+            "difficulty speaking",
+            "one-sided weakness",
+            "unilateral weakness",
+            "arm weakness",
+            "sudden numbness",
+            "worst headache of my life",
+            "thunderclap headache",
+            "sudden confusion",
+            "seizure",
+            "loss of consciousness",
+            "unresponsive",
+        ),
+        "co": (),
+        "action": "Call emergency services immediately and note the time symptoms started.",
+    },
+    {
+        "rule_id": "RF-SCAR-04",
+        "category": "Severe Cutaneous Adverse Drug Reaction (SJS/TEN/DRESS)",
+        "severity": "EMERGENCY",
+        "primary": (
+            "blistering rash",
+            "skin peeling",
+            "peeling skin",
+            "painful rash",
+            "mouth sores with rash",
+            "mucosal blisters",
+            "eye pain with rash",
+            "blisters",
+        ),
+        "co": (
+            "rash",
+            "skin",
+            "fever",
+            "mouth",
+            "medication",
+            "drug",
+            "pill",
+            "started",
+        ),
+        "action": (
+            "Seek immediate emergency care and bring a list of all "
+            "recently started medications."
+        ),
+    },
+    {
+        "rule_id": "RF-SEPSIS-05",
+        "category": "Possible Sepsis / Meningitis",
+        "severity": "EMERGENCY",
+        "primary": (
+            "stiff neck",
+            "neck stiffness",
+            "petechial rash",
+            "purple spots that don't fade",
+            "non-blanching rash",
+        ),
+        "co": (),
+        "action": "Go to the nearest emergency department immediately.",
+    },
+    {
+        "rule_id": "RF-SEPSIS-06",
+        "category": "Fever with Altered Mental Status / Instability",
+        "severity": "EMERGENCY",
+        "primary": ("high fever", "fever"),
+        "co": (
+            "confusion",
+            "altered mental status",
+            "disoriented",
+            "fainting",
+            "rigors",
+            "stiff neck",
+            "difficulty breathing",
+        ),
+        "action": "Seek immediate emergency medical care.",
+    },
+    {
+        "rule_id": "RF-BLEED-07",
+        "category": "Acute GI or Severe Bleeding",
+        "severity": "EMERGENCY",
+        "primary": (
+            "vomiting blood",
+            "coughing up blood",
+            "hemoptysis",
+            "hematemesis",
+            "coffee ground vomit",
+            "black tarry stools",
+            "melena",
+            "rectal bleeding",
+            "heavy bleeding",
+        ),
+        "co": (),
+        "action": "Seek immediate emergency medical evaluation.",
+    },
+    {
+        "rule_id": "RF-CRISIS-08",
+        "category": "Acute Self-Harm / Psychiatric Crisis",
+        "severity": "EMERGENCY",
+        "primary": (
+            "suicidal",
+            "suicide",
+            "kill myself",
+            "end my life",
+            "self-harm",
+            "hurt myself",
+        ),
+        "co": (),
+        "action": (
+            "Contact your local emergency number (e.g., 112 / 911 / 999) or crisis "
+            "support helpline immediately (such as 988 in the US/Canada)."
+        ),
+    },
+    {
+        "rule_id": "RF-URGENT-09",
+        "category": "Possible Hepatotoxicity / Biliary Obstruction",
+        "severity": "URGENT",
+        "primary": (
+            "yellowing of eyes",
+            "yellow skin",
+            "jaundice",
+            "dark urine with pale stool",
+        ),
+        "co": (),
+        "action": "Arrange same-day urgent medical evaluation and review all medications.",
+    },
+    {
+        "rule_id": "RF-URGENT-10",
+        "category": "Syncope / Severe Dehydration / Persistent High Fever",
+        "severity": "URGENT",
+        "primary": (
+            "fainting",
+            "passed out",
+            "syncope",
+            "unable to keep fluids down",
+            "severe abdominal pain",
+            "high fever",
+        ),
+        "co": (),
+        "action": "Seek same-day urgent medical evaluation.",
+    },
+]
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace("_", " ").strip().lower())
+
+
+def _term_unnegated(text: str, term: str) -> bool:
+    pat = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
+    for clause in _CLAUSE_SPLIT.split(text):
+        for m in pat.finditer(clause):
+            prefix = clause[: m.start()]
+            neg_matches = list(_NEGATION_CUE.finditer(prefix))
+            if not neg_matches:
+                return True
+            after_neg = prefix[neg_matches[-1].end() :]
+            if _ASSERTION_BREAK.search(after_neg):
+                return True
+    return False
+
+
+def run_red_flags(symptoms: list[str], context_text: str = "") -> dict[str, Any]:
+    parts = [_norm(s) for s in symptoms if s.strip()]
+    if context_text.strip():
+        parts.append(_norm(context_text))
+    combined = " . ".join(parts)
+
+    matches: list[dict[str, Any]] = []
+    for rule in RED_FLAG_RULES:
+        hits = [t for t in rule["primary"] if _term_unnegated(combined, t)]
+        if not hits:
+            continue
+        if rule["co"]:
+            co_hits = [t for t in rule["co"] if _term_unnegated(combined, t)]
+            if not co_hits:
+                continue
+            matched_terms = sorted(set(hits + co_hits))
+        else:
+            matched_terms = sorted(set(hits))
+        matches.append(
+            {
+                "rule_id": rule["rule_id"],
+                "category": rule["category"],
+                "severity": rule["severity"],
+                "matched_terms": matched_terms,
+                "recommended_action": rule["action"],
+            }
+        )
+
+    is_emergency = any(m["severity"] == "EMERGENCY" for m in matches)
+    acuity = "EMERGENCY" if is_emergency else ("URGENT" if matches else "ROUTINE")
+    if is_emergency:
+        guidance = "EMERGENCY RED FLAGS DETECTED. Seek immediate emergency medical care now."
+    elif acuity == "URGENT":
+        guidance = "URGENT WARNING SIGNS DETECTED. Arrange same-day medical evaluation."
+    else:
+        guidance = (
+            "No deterministic emergency red flags matched. "
+            "Monitor and consult a clinician if needed."
+        )
+    return {
+        "acuity": acuity,
+        "is_emergency": is_emergency,
+        "matches": matches,
+        "immediate_guidance": guidance,
+        "disclaimer": MANDATORY_DISCLAIMER,
+    }
+
+
+def verify_citations(
+    text: str,
+    registry: list[str],
+    require_disclaimer: bool = True,
+) -> dict[str, Any]:
+    extracted: list[str] = []
+    seen: set[str] = set()
+    for pat in (
+        re.compile(r"\bPMID[:\s#-]*(\d{5,9})\b", re.IGNORECASE),
+        re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{5,9})", re.IGNORECASE),
+    ):
+        for m in pat.finditer(text):
+            cid = f"PMID:{m.group(1)}"
+            if cid not in seen:
+                seen.add(cid)
+                extracted.append(cid)
+    for m in re.finditer(r"\b(NCT\d{8})\b", text, re.IGNORECASE):
+        cid = m.group(1).upper()
+        if cid not in seen:
+            seen.add(cid)
+            extracted.append(cid)
+    for m in re.finditer(r"\bRxCUI[:\s#-]*(\d{2,9})\b", text, re.IGNORECASE):
+        cid = f"RxCUI:{m.group(1)}"
+        if cid not in seen:
+            seen.add(cid)
+            extracted.append(cid)
+
+    reg_set = {
+        x.strip().upper() if x.upper().startswith("NCT") else x.strip()
+        for x in registry
+    }
+    verified = [
+        c for c in extracted if (c.upper() if c.upper().startswith("NCT") else c) in reg_set
+    ]
+    unverified = [c for c in extracted if c not in verified]
+    lower = text.lower()
+    markers = (
+        "not medical advice",
+        "for educational",
+        "for informational",
+        "consult a qualified healthcare",
+    )
+    has_disc = any(k in lower for k in markers)
+    issues: list[str] = []
+    if unverified:
+        issues.append(f"Unverified IDs: {', '.join(unverified)}")
+    if require_disclaimer and not has_disc:
+        issues.append("Missing mandatory non-diagnostic medical disclaimer.")
+    return {
+        "passed": (not unverified) and (not require_disclaimer or has_disc),
+        "verified_ids": verified,
+        "unverified_ids": unverified,
+        "has_disclaimer": has_disc,
+        "issues": issues,
+    }
+
+
+class LiteCache:
+    """Simple stdlib SQLite TTL cache."""
+
+    def __init__(self) -> None:
+        db = Path.home() / ".cache" / "medisense" / "lite_cache.sqlite"
+        db.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(db))
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS cache (k TEXT PRIMARY KEY, v TEXT, exp REAL)"
+        )
+        self.conn.commit()
+
+    def get(self, url: str) -> Any | None:
+        k = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        row = self.conn.execute("SELECT v, exp FROM cache WHERE k = ?", (k,)).fetchone()
+        if row and row[1] > time.time():
+            return json.loads(row[0])
+        return None
+
+    def set(self, url: str, val: Any, ttl: int = 43200) -> None:
+        k = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            "INSERT OR REPLACE INTO cache (k, v, exp) VALUES (?, ?, ?)",
+            (k, json.dumps(val), time.time() + ttl),
+        )
+        self.conn.commit()
+
+
+def _http_get_json(
+    url: str,
+    params: dict[str, Any] | None = None,
+    cache: LiteCache | None = None,
+) -> Any | None:
+    clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
+    full = f"{url}?{urllib.parse.urlencode(clean)}" if clean else url
+    if cache is not None:
+        hit = cache.get(full)
+        if hit is not None:
+            return None if hit == {"__empty__": True} else hit
+
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    req = urllib.request.Request(full, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if cache is not None:
+                cache.set(full, data)
+            return data
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            if cache is not None:
+                cache.set(full, {"__empty__": True}, ttl=3600)
+            return None
+        return None
+    except Exception:
+        return None
+
+
+def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
+    data = _http_get_json(
+        "https://rxnav.nlm.nih.gov/REST/rxcui.json",
+        {"name": name, "search": 2},
+        cache,
+    )
+    ids = (data or {}).get("idGroup", {}).get("rxnormId") or []
+    rxcui = str(ids[0]) if ids else None
+    if not rxcui:
+        approx = _http_get_json(
+            "https://rxnav.nlm.nih.gov/REST/approximateTerm.json",
+            {"term": name, "maxEntries": 1},
+            cache,
+        )
+        cands = (approx or {}).get("approximateGroup", {}).get("candidate") or []
+        if cands:
+            rxcui = str(cands[0].get("rxcui"))
+    if not rxcui:
+        return {"query": name, "rxcui": None, "ingredient": name.lower()}
+
+    props_resp = _http_get_json(
+        f"https://rxnav.nlm.nih.gov/REST/rxcui/{rxcui}/properties.json",
+        None,
+        cache,
+    )
+    props = (props_resp or {}).get("properties") or {}
+    canonical = str(props.get("name") or name)
+    ingredient = canonical.lower()
+    if props.get("tty") != "IN":
+        rel = _http_get_json(
+            f"https://rxnav.nlm.nih.gov/REST/rxcui/{rxcui}/related.json",
+            {"tty": "IN"},
+            cache,
+        )
+        for grp in (rel or {}).get("relatedGroup", {}).get("conceptGroup") or []:
+            cps = grp.get("conceptProperties") or []
+            if cps and cps[0].get("name"):
+                ingredient = str(cps[0]["name"]).lower()
+                break
+    return {
+        "query": name,
+        "rxcui": rxcui,
+        "canonical_name": canonical,
+        "ingredient": ingredient,
+    }
+
+
+def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, Any]:
+    norm = _normalize_drug(med, cache)
+    ing = norm["ingredient"]
+    queries: list[str] = []
+    if norm.get("rxcui"):
+        queries.append(f'openfda.rxcui:"{norm["rxcui"]}"')
+    if ing:
+        queries.append(f'openfda.generic_name:"{ing}"')
+    if med and med.lower() != ing.lower():
+        queries.append(f'openfda.brand_name:"{med}"')
+    rec = None
+    for q in queries:
+        label_data = _http_get_json(
+            "https://api.fda.gov/drug/label.json",
+            {"search": q, "limit": 1},
+            cache,
+        )
+        results = (label_data or {}).get("results") or []
+        if results:
+            rec = results[0]
+            break
+    faers_data = _http_get_json(
+        "https://api.fda.gov/drug/event.json",
+        {
+            "search": f'patient.drug.medicinalproduct:"{ing}"',
+            "count": "patient.reaction.reactionmeddrapt.exact",
+            "limit": 6,
+        },
+        cache,
+    )
+    faers = [
+        {"term": r["term"], "count": r["count"]}
+        for r in (faers_data or {}).get("results") or []
+    ]
+    boxed = " ".join((rec or {}).get("boxed_warning") or [])[:500] or None
+    warn_raw = (rec or {}).get("warnings_and_cautions") or (rec or {}).get("warnings") or []
+    warnings = " ".join(warn_raw)[:500] or None
+    return {
+        "normalized": norm,
+        "boxed_warning": boxed,
+        "warnings_excerpt": warnings,
+        "faers_top_reactions": faers,
+        "faers_caveat": FAERS_CAVEAT,
+        "queried_symptoms": symptoms,
+    }
+
+
+def _trials(
+    condition: str | None,
+    intervention: str | None,
+    limit: int,
+    cache: LiteCache,
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"filter.overallStatus": "RECRUITING", "pageSize": limit}
+    if condition:
+        params["query.cond"] = condition
+    if intervention:
+        params["query.intr"] = intervention
+    data = _http_get_json("https://clinicaltrials.gov/api/v2/studies", params, cache)
+    out: list[dict[str, Any]] = []
+    for s in (data or {}).get("studies") or []:
+        ps = s.get("protocolSection") or {}
+        ident = ps.get("identificationModule") or {}
+        nct = ident.get("nctId")
+        if nct:
+            out.append(
+                {
+                    "nct_id": nct,
+                    "title": ident.get("briefTitle") or nct,
+                    "status": (ps.get("statusModule") or {}).get("overallStatus"),
+                    "phases": (ps.get("designModule") or {}).get("phases") or [],
+                    "url": f"https://clinicaltrials.gov/study/{nct}",
+                }
+            )
+    return out
+
+
+def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
+    es = _http_get_json(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+        {
+            "db": "pubmed",
+            "term": query,
+            "retmax": limit,
+            "sort": "relevance",
+            "retmode": "json",
+            "tool": "medisense-ai",
+            "email": "medisense-oss@users.noreply.github.com",
+        },
+        cache,
+    )
+    ids = (es or {}).get("esearchresult", {}).get("idlist") or []
+    if not ids:
+        return []
+    sm = _http_get_json(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+        {
+            "db": "pubmed",
+            "id": ",".join(ids),
+            "retmode": "json",
+            "tool": "medisense-ai",
+            "email": "medisense-oss@users.noreply.github.com",
+        },
+        cache,
+    )
+    res = (sm or {}).get("result") or {}
+    out: list[dict[str, Any]] = []
+    for pmid in ids:
+        item = res.get(pmid)
+        if isinstance(item, dict):
+            out.append(
+                {
+                    "pmid": pmid,
+                    "title": str(item.get("title") or "").rstrip("."),
+                    "journal": item.get("source"),
+                    "pub_date": item.get("pubdate"),
+                    "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+                }
+            )
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="MediSense Zero-Dependency Skill CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_rf = sub.add_parser("red-flags")
+    p_rf.add_argument("--symptoms", default="")
+    p_rf.add_argument("--context", default="")
+
+    p_br = sub.add_parser("brief")
+    p_br.add_argument("--medications", default="")
+    p_br.add_argument("--symptoms", default="")
+    p_br.add_argument("--condition", default="")
+    p_br.add_argument("--context", default="")
+    p_br.add_argument("--limit", type=int, default=4)
+
+    p_vc = sub.add_parser("verify-citations")
+    p_vc.add_argument("--registry-json", required=True)
+    p_vc.add_argument("--text-file", required=True)
+    p_vc.add_argument("--no-disclaimer-check", action="store_true")
+
+    args = parser.parse_args()
+    if args.cmd == "red-flags":
+        syms = [s.strip() for s in args.symptoms.split(",") if s.strip()]
+        print(json.dumps(run_red_flags(syms, args.context), indent=2))
+        return 0
+
+    if args.cmd == "verify-citations":
+        reg = json.loads(args.registry_json)
+        txt = Path(args.text_file).read_text(encoding="utf-8")
+        res = verify_citations(txt, reg, require_disclaimer=not args.no_disclaimer_check)
+        print(json.dumps(res, indent=2))
+        return 0 if res["passed"] else 1
+
+    if args.cmd == "brief":
+        cache = LiteCache()
+        meds = [m.strip() for m in args.medications.split(",") if m.strip()]
+        syms = [s.strip() for s in args.symptoms.split(",") if s.strip()]
+        cond = args.condition.strip() or None
+        rf = run_red_flags(syms, args.context)
+        drugs = [_drug_safety(m, syms, cache) for m in meds]
+        norm_meds = [
+            (d["normalized"].get("ingredient") or d["normalized"].get("query") or "")
+            .split(",")[0]
+            .strip()
+            for d in drugs
+        ]
+        trial_cond = cond or (", ".join(syms[:3]) if syms else None)
+        trial_intr = norm_meds[0] if norm_meds else None
+        trials = (
+            _trials(trial_cond, trial_intr, args.limit, cache)
+            if (cond or norm_meds or syms)
+            else []
+        )
+        q_terms = [x for x in [cond, *norm_meds[:1], *syms[:1]] if x]
+        articles: list[dict[str, Any]] = []
+        if q_terms:
+            articles = _pubmed(" AND ".join(f'"{t}"' for t in q_terms[:2]), args.limit, cache)
+            if not articles and len(q_terms) > 1:
+                articles = _pubmed(f'"{q_terms[0]}"', args.limit, cache)
+
+        reg: list[str] = []
+        for d in drugs:
+            if d["normalized"].get("rxcui"):
+                reg.append(f"RxCUI:{d['normalized']['rxcui']}")
+        for t in trials:
+            reg.append(t["nct_id"])
+        for a in articles:
+            reg.append(f"PMID:{a['pmid']}")
+        reg = list(dict.fromkeys(reg))
+
+        print(
+            json.dumps(
+                {
+                    "red_flag_screening": rf,
+                    "drug_safety": drugs,
+                    "clinical_trials": trials,
+                    "pubmed_articles": articles,
+                    "verified_citation_registry": reg,
+                    "disclaimer": MANDATORY_DISCLAIMER,
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,3 @@
+"""MediSense-AI: Evidence-grounded medication safety and clinical research platform."""
+
+__version__ = "2.0.0"

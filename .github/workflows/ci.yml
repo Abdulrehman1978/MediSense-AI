@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-and-skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python package and dev tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint with ruff
+        run: ruff check src tests evals scripts skills
+      - name: Run unit and integration tests
+        run: pytest -v
+      - name: Run 31-vignette offline regression and safety suite
+        run: python evals/run_evals.py
+      - name: Validate SKILL.md bundle and test extracted ZIP standalone
+        run: |
+          python scripts/validate_skill.py --skill-dir skills/medisense-evidence-brief --build-zip dist/medisense-evidence-brief.zip
+          mkdir -p /tmp/skill-smoke
+          unzip -q dist/medisense-evidence-brief.zip -d /tmp/skill-smoke
+          (cd /tmp/skill-smoke && python scripts/medisense_lite.py red-flags --symptoms "chest pain" --context "sweating")
+
+  web-and-worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Run TS Worker safety parity tests and build React + Tailwind + Worker
+        run: |
+          npm test
+          npm run build

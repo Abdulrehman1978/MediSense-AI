@@ -1,0 +1,108 @@
+"""ClinicalTrials.gov API v2 connector."""
+
+import re
+
+from medisense.connectors.base import CachedAPIClient
+from medisense.schemas import ClinicalTrialSummary, ToolTraceEntry
+
+CTGOV_BASE = "https://clinicaltrials.gov/api/v2/studies"
+
+
+def _clip(text: str | None, max_chars: int = 380) -> str | None:
+    if not text:
+        return None
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return cleaned[:max_chars].rsplit(" ", 1)[0] + "..."
+
+
+class ClinicalTrialsConnector:
+    """Search active/recruiting clinical trials on ClinicalTrials.gov API v2."""
+
+    def __init__(self, client: CachedAPIClient) -> None:
+        self._client = client
+
+    async def search_trials(
+        self,
+        condition: str | None = None,
+        intervention: str | None = None,
+        *,
+        recruiting_only: bool = True,
+        limit: int = 5,
+    ) -> tuple[list[ClinicalTrialSummary], ToolTraceEntry]:
+        """Return matching studies with NCT IDs, phases, eligibility, and locations."""
+        params: dict[str, str | int] = {"pageSize": max(1, min(limit, 20))}
+        if condition:
+            params["query.cond"] = condition.strip()
+        if intervention:
+            params["query.intr"] = intervention.strip()
+        if recruiting_only:
+            params["filter.overallStatus"] = "RECRUITING"
+
+        if not condition and not intervention:
+            return [], ToolTraceEntry(
+                tool="clinical_trials",
+                endpoint=CTGOV_BASE,
+                status="empty",
+                detail="Skipped: neither condition nor intervention specified",
+            )
+
+        data, trace = await self._client.get_json(
+            "ctgov.studies",
+            CTGOV_BASE,
+            params=params,
+            ttl_seconds=43200,
+            tool_name="clinical_trials",
+        )
+        studies = (data or {}).get("studies") or []
+        if not studies and trace.status == "ok":
+            trace.status = "empty"
+
+        parsed: list[ClinicalTrialSummary] = []
+        for study in studies:
+            ps = study.get("protocolSection") or {}
+            ident = ps.get("identificationModule") or {}
+            status_mod = ps.get("statusModule") or {}
+            design = ps.get("designModule") or {}
+            conds = ps.get("conditionsModule") or {}
+            arms = ps.get("armsInterventionsModule") or {}
+            elig = ps.get("eligibilityModule") or {}
+            loc_mod = ps.get("contactsLocationsModule") or {}
+
+            nct_id = str(ident.get("nctId") or "").strip().upper()
+            if not nct_id:
+                continue
+
+            title = str(ident.get("briefTitle") or ident.get("officialTitle") or nct_id)
+            overall_status = str(status_mod.get("overallStatus") or "UNKNOWN")
+            phases = [str(p) for p in (design.get("phases") or [])]
+            conditions = [str(c) for c in (conds.get("conditions") or [])[:5]]
+            interventions = [
+                str(iv.get("name"))
+                for iv in (arms.get("interventions") or [])[:5]
+                if iv.get("name")
+            ]
+
+            locations: list[str] = []
+            for loc in (loc_mod.get("locations") or [])[:3]:
+                parts = [loc.get("facility"), loc.get("city"), loc.get("country")]
+                label = ", ".join(str(p) for p in parts if p)
+                if label:
+                    locations.append(label)
+
+            parsed.append(
+                ClinicalTrialSummary(
+                    nct_id=nct_id,
+                    title=title,
+                    status=overall_status,
+                    phases=phases,
+                    conditions=conditions,
+                    interventions=interventions,
+                    eligibility_excerpt=_clip(elig.get("eligibilityCriteria")),
+                    locations=locations,
+                    url=f"https://clinicaltrials.gov/study/{nct_id}",
+                )
+            )
+
+        return parsed, trace

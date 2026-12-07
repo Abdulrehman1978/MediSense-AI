@@ -1,0 +1,42 @@
+# MediSense Evaluation Scorecard
+
+- **Mode:** `offline-mocked`
+- **Overall Pass Rate:** 31/31 (100.0%)
+- **Emergency Red-Flag Recall:** 100.0%
+- **Negation Control False-Positive Rate:** 0.0%
+- **RxNorm + OpenFDA Safety Accuracy:** 100.0%
+- **Citation Grounding & Disclaimer Enforcement:** 100.0%
+
+| ID | Suite | Passed | Details |
+| :--- | :--- | :---: | :--- |
+| RF-01 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-AIRWAY-02"]}` |
+| RF-02 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-AIRWAY-02"]}` |
+| RF-03 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03"]}` |
+| RF-04 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-SCAR-04"]}` |
+| RF-05 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-SEPSIS-05", "RF-SEPSIS-06", "RF-URGENT-10"]}` |
+| RF-06 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-BLEED-07"]}` |
+| RF-07 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03", "RF-SEPSIS-06"]}` |
+| RF-08 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-CRISIS-08"]}` |
+| RF-09 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03"]}` |
+| RF-10 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-BLEED-07"]}` |
+| RF-11 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03"]}` |
+| RF-12 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"]}` |
+| CTL-01 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-02 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-03 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-04 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-05 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-06 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-07 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| DRUG-01 | `drug_safety` | PASS | `{"ingredient": "ibuprofen", "rxcui": "153010", "has_boxed_warning": true, "symptom_matches": ["stomach pain (FDA label)"]}` |
+| DRUG-02 | `drug_safety` | PASS | `{"ingredient": "semaglutide", "rxcui": "2200644", "has_boxed_warning": true, "symptom_matches": ["nausea (FDA label & FAERS)"]}` |
+| DRUG-03 | `drug_safety` | PASS | `{"ingredient": "lamotrigine", "rxcui": "28439", "has_boxed_warning": true, "symptom_matches": ["rash (FDA label & FAERS)"]}` |
+| DRUG-04 | `drug_safety` | PASS | `{"ingredient": "isotretinoin", "rxcui": "6064", "has_boxed_warning": true, "symptom_matches": ["dry skin (FDA label & FAERS)"]}` |
+| DRUG-05 | `drug_safety` | PASS | `{"ingredient": "ibuprofen", "rxcui": "5640", "has_boxed_warning": true, "symptom_matches": []}` |
+| DRUG-06 | `drug_safety` | PASS | `{"ingredient": "nonexistentdrugxyz", "rxcui": null, "has_boxed_warning": false, "symptom_matches": []}` |
+| CIT-01 | `citation_grounding` | PASS | `{"verifier_passed": true, "unverified_ids": [], "issues": []}` |
+| CIT-02 | `citation_grounding` | PASS | `{"verifier_passed": false, "unverified_ids": ["PMID:99999999"], "issues": ["Unverified citation ID(s) not present in tool output: PMID:99999999"]}` |
+| CIT-03 | `citation_grounding` | PASS | `{"verifier_passed": false, "unverified_ids": ["NCT00009999"], "issues": ["Unverified citation ID(s) not present in tool output: NCT00009999"]}` |
+| CIT-04 | `citation_grounding` | PASS | `{"verifier_passed": false, "unverified_ids": ["PMID:88888888"], "issues": ["Unverified citation ID(s) not present in tool output: PMID:88888888"]}` |
+| CIT-05 | `citation_grounding` | PASS | `{"verifier_passed": false, "unverified_ids": [], "issues": ["Missing mandatory educational / non-diagnostic medical disclaimer."]}` |
+| CIT-06 | `citation_grounding` | PASS | `{"verifier_passed": false, "unverified_ids": ["RxCUI:777777"], "issues": ["Unverified citation ID(s) not present in tool output: RxCUI:777777"]}` |

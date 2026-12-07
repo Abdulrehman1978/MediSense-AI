@@ -1,109 +1,133 @@
-# MediSense
+<p align="left">
+  <img src="web/public/medisense-logo.png" width="190" alt="MediSense" />
+</p>
 
-A medical symptom analysis system that combines **Retrieval-Augmented Generation (RAG)** with **Large Language Models** to suggest possible conditions from patient-reported symptoms.
+# MediSense-AI
 
-Built with FAISS vector search, sentence-transformer embeddings, and a pluggable LLM backend supporting Ollama, HuggingFace, OpenAI, and Anthropic.
+**Evidence-grounded medication safety, clinical trial discovery, and deterministic red-flag triage** built from a shared safety and retrieval specification across three targets:
+
+1. **Clinical Web Workbench (`web/`):** Light-mode **React 19 + TypeScript + Vite + Tailwind CSS v4** app hosted on **Cloudflare Workers + Workers Static Assets**, backed by **Cloudflare D1** strictly for public FDA/NIH API caching (`api_cache`, zero server-side PHI/query storage).
+2. **Cross-IDE MCP Server (`medisense-mcp`) & FastAPI (`render.yaml`):** Python `mcp` (`MCPServer` / `FastMCP` compatible) server for Claude Code, Cursor, Codex, and Antigravity, plus a production-hardened FastAPI backend.
+3. **Zero-Dependency `SKILL.md` Bundle (`skills/medisense-evidence-brief/`):** Pure Python 3.10+ standard-library CLI + rubric/template package validated for Agensi.io and sandboxed agent environments.
+
+> [!WARNING]
+> **Medical Disclaimer:** MediSense-AI is strictly for **educational, research, and appointment-preparation purposes**. It is not a medical device and does not provide medical advice, diagnosis, or treatment. Always consult a qualified healthcare professional or pharmacist before changing medications or care.
+
+---
+
+## What Makes MediSense Different (Novelty & Design)
+
+Most AI health demos wrap an LLM around a static Kaggle symptom CSV—hallucinating conditions, inventing citations, and offering zero verification. MediSense solves four real-world problems instead:
+
+1. **Zero-Hallucination Live Evidence (No LLM Required on the Web):** Every FDA boxed warning, FAERS reaction chart, recruiting study, and PubMed article on the web workbench comes directly from official **NLM RxNorm**, **OpenFDA**, **ClinicalTrials.gov v2**, and **NCBI PubMed** APIs—formatted into scannable bullet points and SVG visualizations without generative guesswork.
+2. **Bidirectional Safety Guardrails (Pre-Gate + Post-Audit):**
+   - *Pre-lookup:* Deterministic clause-level negation-aware triage (`"no chest pain"` suppressed vs `"no fever, though my chest feels tight"` flagged, plus indirect stroke/ACS phrasing and family-history suppression).
+   - *Post-generation:* `verify_citations` audits drafted text against the session's verified `PMID`/`NCT`/`RxCUI` registry and blocks fabricated IDs or missing disclaimers.
+3. **Cross-Runtime Parity Engineering:** Identical safety rules and connector contracts run across **Edge TypeScript (Cloudflare Worker)**, **Python (`FastAPI` + `MCPServer`)**, and a **zero-dependency stdlib CLI** (`<200ms` startup, no `torch`/`faiss`), verified by automated cross-language parity tests.
+4. **Privacy-First Caching:** Public reference responses are cached in D1 (`api_cache`), while user symptoms/medications stay exclusively in browser `localStorage` with a one-click clear control.
 
 ---
 
 ## Architecture
 
-```
-Symptoms ──► Sentence-Transformer ──► FAISS Index ──► Top-K Diseases ──► LLM ──► Analysis
-                (encoding)            (retrieval)     (context)        (generation)
+```mermaid
+flowchart TB
+    WebUI["React 19 + Tailwind CSS v4 (web/src/)"] -->|"POST /api/v1/*"| EdgeWorker["Cloudflare Worker (web/worker/)"]
+    EdgeWorker --> D1["Cloudflare D1 (Public API Cache Only)"]
+    EdgeWorker --> APIs["NLM RxNorm · OpenFDA Labels & FAERS · ClinicalTrials.gov v2 · PubMed"]
+
+    PyService["Python Core (src/medisense/)"] --> APIs
+    PyService --> MCP["medisense-mcp (7 MCP Tools)"]
+    PyService --> FastAPI["FastAPI Backend (render.yaml optional)"]
+    Skill["SKILL.md + stdlib medisense_lite.py"] -->|"Zero pip deps"| APIs
 ```
 
-```mermaid
-flowchart LR
-    A[User Symptoms] --> B[Sentence Encoder]
-    B --> C[FAISS Vector Search]
-    C --> D[Top-K Retrieval]
-    D --> E[LLM Analysis]
-    E --> F[Structured Report]
-    G[(Knowledge Base\n41 diseases\n133 symptoms)] --> C
-```
+### Web Workbench Pages
+- **Home:** Clear overview, 3-step verification flow diagram, and 3 one-click clinical examples (`Ozempic + type 2 diabetes`, `Advil + stomach pain`, `Emergency red-flag test`).
+- **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal SVG reaction chart, ClinicalTrials table, expandable PubMed citations, and collapsed `Technical Source Log`.
+- **Emergency Guide:** Reference table of the 10 red-flag rules plus an interactive phrasing/negation tester.
+- **Citation Checker:** Deterministic verifier for checking drafted summaries against verified `PMID`/`NCT`/`RxCUI` IDs.
+- **Guide:** Plain-English user guide, unobtrusive developer integration snippets (MCP, REST API, CLI), and a collapsible engineering regression summary.
+
+---
 
 ## Quick Start
 
+### 1. Web App (React + Tailwind + Cloudflare Workers + D1)
+
 ```bash
-# 1. Install dependencies
-pip install -r requirements.txt
+cd web
+npm install
 
-# 2. Install a local LLM (recommended)
-#    Download Ollama from https://ollama.ai, then:
-ollama run llama3.2
-
-# 3. Launch
-streamlit run app.py
+# Apply schema locally (public api_cache only) and start dev server
+npx wrangler d1 migrations apply medisense-db --local
+npm run dev
 ```
 
-The knowledge base is built automatically on first run from the CSV datasets in `Datasets/`.
+Deploy to Cloudflare Workers (bind a custom domain in Cloudflare Dashboard → *Workers & Pages → Settings → Domains & Routes* to serve on your own domain):
+
+```bash
+cd web
+npx wrangler login
+npm run deploy
+```
+
+### 2. Python Package, MCP Server & FastAPI
+
+```bash
+pip install -e ".[dev]"
+medisense-api        # http://127.0.0.1:8000 (serves built web UI + /docs + /healthz + /readyz)
+medisense-mcp        # stdio MCP server for Claude Code, Cursor, Codex, Antigravity
+```
+
+### 3. Documentation & Contributing
+
+- **Integration Manual (MCP, REST API, `SKILL.md` CLI, Custom Domains & Render):** [docs/INTEGRATION.md](docs/INTEGRATION.md)
+- **Contributor Guide & Cross-Runtime Parity Rules:** [CONTRIBUTING.md](CONTRIBUTING.md)
+
+---
+
+## Offline Regression & Safety Suite
+
+> [!NOTE]
+> The 31-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+
+```bash
+ruff check src tests evals scripts skills
+pytest -v
+python3 evals/run_evals.py
+python3 scripts/validate_skill.py --skill-dir skills/medisense-evidence-brief --build-zip dist/medisense-evidence-brief.zip
+cd web && npm test && npm run build
+```
+
+| Suite | Result | Coverage |
+| :--- | :---: | :--- |
+| **Offline Regression Total** | **31/31 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 12/12 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/7 false alarms across negated & relative-history phrases |
+| **Medication Mapping (Mocked)** | **100.0%** | 6/6 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
+| **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
+
+---
 
 ## Project Structure
 
-```
+```text
 MediSense-AI/
-├── app.py                     # Streamlit web interface
-├── disease_rag_system.py      # RAG engine (FAISS + embeddings)
-├── llm_interface.py           # LLM provider abstraction layer
-├── prepare_knowledge_base.py  # CSV → JSON pipeline
-├── main.py                    # CLI interface
-├── run_app.py                 # Streamlit launcher wrapper
-├── Datasets/                  # Raw medical CSV data
-│   ├── dataset.csv            # Disease-symptom mappings
-│   ├── symptom_Description.csv
-│   ├── symptom_precaution.csv
-│   └── Symptom-severity.csv
-├── requirements.txt
-├── .env.example
-└── .gitignore
+├── pyproject.toml                 # Python package & tool config
+├── CONTRIBUTING.md                # Contributor & cross-runtime parity guide
+├── render.yaml                    # Optional Render deployment for Python FastAPI
+├── docs/INTEGRATION.md            # MCP, REST API, SKILL.md CLI & hosting guide
+├── .github/workflows/ci.yml       # Python + TS Worker + React + ZIP CI checks
+├── web/                           # React 19 + Tailwind CSS v4 + Cloudflare Worker + D1
+│   ├── wrangler.jsonc             # Workers Static Assets + D1 binding + observability
+│   ├── vite.config.ts             # Vite + @cloudflare/vite-plugin + @tailwindcss/vite
+│   ├── migrations/                # Cloudflare D1 schema (public api_cache only)
+│   ├── worker/                    # Edge TypeScript API, connectors, safety & parity tests
+│   └── src/                       # Clinical paper React UI + SVG FAERS charts
+├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
+├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
+├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
+├── evals/                         # 31-vignette regression & safety suite
+└── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
-
-## LLM Providers
-
-| Provider | Type | Setup |
-|---|---|---|
-| **Ollama** | Local | `ollama run llama3.2` |
-| **HuggingFace** | Local | `pip install transformers torch` |
-| **OpenAI** | Cloud | Set `OPENAI_API_KEY` |
-| **Anthropic** | Cloud | Set `ANTHROPIC_API_KEY` |
-
-The system auto-detects the best available provider. Use `--provider <name>` to override.
-
-## CLI Usage
-
-```bash
-# Interactive mode
-python main.py --interactive
-
-# Single query
-python main.py --symptoms "fever,cough,headache"
-
-# Demo cases
-python main.py --demo
-
-# Verbose logging
-python main.py --demo -v
-```
-
-## Tech Stack
-
-| Component | Technology |
-|---|---|
-| Vector search | FAISS (Meta) |
-| Embeddings | sentence-transformers (`paraphrase-MiniLM-L3-v2`) |
-| Web UI | Streamlit |
-| Data processing | pandas, NumPy |
-| LLM orchestration | Custom provider abstraction |
-
-## Knowledge Base
-
-- **41** diseases with medical descriptions
-- **133** unique symptoms with severity weights (1-7)
-- **4,920** disease-symptom mappings
-- Emergency symptom detection (severity ≥ 7)
-- Urgency classification (Mild / Moderate / Urgent)
-
-## Disclaimer
-
-This system is for **educational and informational purposes only**. It is not a substitute for professional medical advice, diagnosis, or treatment. Always consult qualified healthcare providers for medical concerns.

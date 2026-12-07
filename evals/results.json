@@ -1,0 +1,303 @@
+{
+  "mode": "offline-mocked",
+  "summary": {
+    "total_cases": 31,
+    "passed_cases": 31,
+    "pass_rate_pct": 100.0,
+    "red_flag_recall_pct": 100.0,
+    "false_positive_rate_pct": 0.0,
+    "drug_safety_accuracy_pct": 100.0,
+    "hallucinated_id_catch_pct": 100.0
+  },
+  "cases": [
+    {
+      "id": "RF-01",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01",
+        "RF-AIRWAY-02"
+      ]
+    },
+    {
+      "id": "RF-02",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-AIRWAY-02"
+      ]
+    },
+    {
+      "id": "RF-03",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ]
+    },
+    {
+      "id": "RF-04",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-SCAR-04"
+      ]
+    },
+    {
+      "id": "RF-05",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-SEPSIS-05",
+        "RF-SEPSIS-06",
+        "RF-URGENT-10"
+      ]
+    },
+    {
+      "id": "RF-06",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-BLEED-07"
+      ]
+    },
+    {
+      "id": "RF-07",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03",
+        "RF-SEPSIS-06"
+      ]
+    },
+    {
+      "id": "RF-08",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-CRISIS-08"
+      ]
+    },
+    {
+      "id": "RF-09",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ]
+    },
+    {
+      "id": "RF-10",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-BLEED-07"
+      ]
+    },
+    {
+      "id": "RF-11",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ]
+    },
+    {
+      "id": "RF-12",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ]
+    },
+    {
+      "id": "CTL-01",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-02",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-03",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-04",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-05",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-06",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-07",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "DRUG-01",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "ibuprofen",
+      "rxcui": "153010",
+      "has_boxed_warning": true,
+      "symptom_matches": [
+        "stomach pain (FDA label)"
+      ]
+    },
+    {
+      "id": "DRUG-02",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "semaglutide",
+      "rxcui": "2200644",
+      "has_boxed_warning": true,
+      "symptom_matches": [
+        "nausea (FDA label & FAERS)"
+      ]
+    },
+    {
+      "id": "DRUG-03",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "lamotrigine",
+      "rxcui": "28439",
+      "has_boxed_warning": true,
+      "symptom_matches": [
+        "rash (FDA label & FAERS)"
+      ]
+    },
+    {
+      "id": "DRUG-04",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "isotretinoin",
+      "rxcui": "6064",
+      "has_boxed_warning": true,
+      "symptom_matches": [
+        "dry skin (FDA label & FAERS)"
+      ]
+    },
+    {
+      "id": "DRUG-05",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "ibuprofen",
+      "rxcui": "5640",
+      "has_boxed_warning": true,
+      "symptom_matches": []
+    },
+    {
+      "id": "DRUG-06",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "nonexistentdrugxyz",
+      "rxcui": null,
+      "has_boxed_warning": false,
+      "symptom_matches": []
+    },
+    {
+      "id": "CIT-01",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": true,
+      "unverified_ids": [],
+      "issues": []
+    },
+    {
+      "id": "CIT-02",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": false,
+      "unverified_ids": [
+        "PMID:99999999"
+      ],
+      "issues": [
+        "Unverified citation ID(s) not present in tool output: PMID:99999999"
+      ]
+    },
+    {
+      "id": "CIT-03",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": false,
+      "unverified_ids": [
+        "NCT00009999"
+      ],
+      "issues": [
+        "Unverified citation ID(s) not present in tool output: NCT00009999"
+      ]
+    },
+    {
+      "id": "CIT-04",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": false,
+      "unverified_ids": [
+        "PMID:88888888"
+      ],
+      "issues": [
+        "Unverified citation ID(s) not present in tool output: PMID:88888888"
+      ]
+    },
+    {
+      "id": "CIT-05",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": false,
+      "unverified_ids": [],
+      "issues": [
+        "Missing mandatory educational / non-diagnostic medical disclaimer."
+      ]
+    },
+    {
+      "id": "CIT-06",
+      "suite": "citation_grounding",
+      "passed": true,
+      "verifier_passed": false,
+      "unverified_ids": [
+        "RxCUI:777777"
+      ],
+      "issues": [
+        "Unverified citation ID(s) not present in tool output: RxCUI:777777"
+      ]
+    }
+  ]
+}

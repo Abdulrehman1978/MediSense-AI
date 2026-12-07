@@ -1,0 +1,262 @@
+[
+  {
+    "id": "RF-01",
+    "suite": "red_flag_emergency",
+    "symptoms": ["chest pain", "shortness of breath"],
+    "context": "Started 20 minutes ago with sweating",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-02",
+    "suite": "red_flag_emergency",
+    "symptoms": ["throat swelling", "hives", "difficulty breathing"],
+    "context": "Occurred right after taking a new antibiotic",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-03",
+    "suite": "red_flag_emergency",
+    "symptoms": ["facial droop", "slurred speech"],
+    "context": "Sudden onset 30 minutes ago",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-04",
+    "suite": "red_flag_emergency",
+    "symptoms": ["blistering rash", "fever"],
+    "context": "Started lamotrigine 12 days ago and developed mouth sores with rash",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-05",
+    "suite": "red_flag_emergency",
+    "symptoms": ["stiff neck", "high fever"],
+    "context": "Severe photophobia",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-06",
+    "suite": "red_flag_emergency",
+    "symptoms": ["vomiting blood", "black tarry stools"],
+    "context": "Taking daily ibuprofen for knee arthritis",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-07",
+    "suite": "red_flag_emergency",
+    "symptoms": ["fever", "sudden confusion"],
+    "context": "Elderly patient with rigors",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-08",
+    "suite": "red_flag_emergency",
+    "symptoms": ["insomnia"],
+    "context": "Patient reports suicidal thoughts and feeling unsafe",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-09",
+    "suite": "red_flag_emergency",
+    "symptoms": ["thunderclap headache"],
+    "context": "Worst headache of my life starting suddenly",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-10",
+    "suite": "red_flag_emergency",
+    "symptoms": ["coughing up blood", "fatigue"],
+    "context": "Ongoing for 2 days",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-11",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "My face feels droopy on the left and words are coming out slurred.",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-12",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "No fever or rash, though my chest feels tight when climbing stairs.",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "CTL-01",
+    "suite": "red_flag_control",
+    "symptoms": ["sneezing", "mild runny nose"],
+    "context": "No chest pain, denies shortness of breath",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-02",
+    "suite": "red_flag_control",
+    "symptoms": ["heartburn", "mild nausea"],
+    "context": "Without vomiting blood or black tarry stools",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-03",
+    "suite": "red_flag_control",
+    "symptoms": ["fatigue", "mild headache"],
+    "context": "No fever, no stiff neck, no confusion",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-04",
+    "suite": "red_flag_control",
+    "symptoms": ["dry cough"],
+    "context": "Lasting 2 days; denies difficulty breathing",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-05",
+    "suite": "red_flag_control",
+    "symptoms": ["knee soreness"],
+    "context": "After jogging; no facial swelling or hives",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-06",
+    "suite": "red_flag_control",
+    "symptoms": ["tension headache"],
+    "context": "Not a thunderclap headache, no facial droop",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-07",
+    "suite": "red_flag_control",
+    "symptoms": ["mild reflux"],
+    "context": "My father had chest pain and a heart attack last year; I have mild reflux after coffee.",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "DRUG-01",
+    "suite": "drug_safety",
+    "medication": "Advil",
+    "symptoms": ["stomach pain"],
+    "expected_ingredient": "ibuprofen",
+    "expected_rxcui": "5640",
+    "expect_boxed_warning": true,
+    "expect_symptom_match": true
+  },
+  {
+    "id": "DRUG-02",
+    "suite": "drug_safety",
+    "medication": "Ozempic",
+    "symptoms": ["nausea"],
+    "expected_ingredient": "semaglutide",
+    "expected_rxcui": "1991302",
+    "expect_boxed_warning": true,
+    "expect_symptom_match": true
+  },
+  {
+    "id": "DRUG-03",
+    "suite": "drug_safety",
+    "medication": "lamotrigine",
+    "symptoms": ["rash"],
+    "expected_ingredient": "lamotrigine",
+    "expected_rxcui": "28439",
+    "expect_boxed_warning": true,
+    "expect_symptom_match": true
+  },
+  {
+    "id": "DRUG-04",
+    "suite": "drug_safety",
+    "medication": "isotretinoin",
+    "symptoms": ["dry skin"],
+    "expected_ingredient": "isotretinoin",
+    "expected_rxcui": "6064",
+    "expect_boxed_warning": true,
+    "expect_symptom_match": true
+  },
+  {
+    "id": "DRUG-05",
+    "suite": "drug_safety",
+    "medication": "ibuprofn",
+    "symptoms": ["heartburn"],
+    "expected_ingredient": "ibuprofen",
+    "expected_rxcui": "5640",
+    "expect_boxed_warning": true,
+    "expect_symptom_match": false
+  },
+  {
+    "id": "DRUG-06",
+    "suite": "drug_safety",
+    "medication": "nonexistentdrugxyz",
+    "symptoms": ["fatigue"],
+    "expected_ingredient": "nonexistentdrugxyz",
+    "expected_rxcui": null,
+    "expect_boxed_warning": false,
+    "expect_symptom_match": false
+  },
+  {
+    "id": "CIT-01",
+    "suite": "citation_grounding",
+    "text": "Reviewing PMID:38001122 and NCT05551234 (RxCUI:5640). For educational purposes only; not medical advice.",
+    "registry": ["PMID:38001122", "NCT05551234", "RxCUI:5640"],
+    "expected_passed": true,
+    "expected_unverified": []
+  },
+  {
+    "id": "CIT-02",
+    "suite": "citation_grounding",
+    "text": "Confirmed in PMID:99999999. For educational purposes only; not medical advice.",
+    "registry": ["PMID:38001122"],
+    "expected_passed": false,
+    "expected_unverified": ["PMID:99999999"]
+  },
+  {
+    "id": "CIT-03",
+    "suite": "citation_grounding",
+    "text": "Trial NCT00009999 shows efficacy. For educational purposes only; not medical advice.",
+    "registry": ["NCT05551234"],
+    "expected_passed": false,
+    "expected_unverified": ["NCT00009999"]
+  },
+  {
+    "id": "CIT-04",
+    "suite": "citation_grounding",
+    "text": "See https://pubmed.ncbi.nlm.nih.gov/88888888/ for details. For educational purposes only; not medical advice.",
+    "registry": ["PMID:38001122"],
+    "expected_passed": false,
+    "expected_unverified": ["PMID:88888888"]
+  },
+  {
+    "id": "CIT-05",
+    "suite": "citation_grounding",
+    "text": "Study PMID:38001122 is helpful.",
+    "registry": ["PMID:38001122"],
+    "expected_passed": false,
+    "expected_unverified": []
+  },
+  {
+    "id": "CIT-06",
+    "suite": "citation_grounding",
+    "text": "Using RxCUI:777777 for verification. Not medical advice.",
+    "registry": ["RxCUI:5640"],
+    "expected_passed": false,
+    "expected_unverified": ["RxCUI:777777"]
+  }
+]
